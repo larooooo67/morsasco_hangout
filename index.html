@@ -1,4 +1,4 @@
-html_code = '''<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="it">
 <head>
 <meta charset="UTF-8" />
@@ -17,6 +17,7 @@ html_code = '''<!DOCTYPE html>
   .pill{background:rgba(15,17,22,.88);color:#fff;border:1px solid rgba(255,255,255,.18);border-radius:999px;padding:7px 12px;font-size:12px;font-weight:700;backdrop-filter:blur(6px)}
   button.pill,select.pill{cursor:pointer}
   button.pill:active{transform:scale(.96);background:rgba(40,44,54,.95)}
+  button.pill.active{background:#facc15;color:#111;border-color:#facc15}
   #joy{position:fixed;left:22px;bottom:22px;width:128px;height:128px;border-radius:50%;background:rgba(15,17,22,.45);border:2px solid rgba(255,255,255,.28);pointer-events:auto}
   #knob{position:absolute;left:38px;top:38px;width:52px;height:52px;border-radius:50%;background:rgba(255,255,255,.65);box-shadow:0 2px 10px rgba(0,0,0,.4)}
   #actions{position:fixed;right:20px;bottom:20px;display:grid;grid-template-columns:repeat(2,78px);gap:10px;pointer-events:auto}
@@ -40,6 +41,7 @@ html_code = '''<!DOCTYPE html>
     <button class="pill" id="mapToggle">🛰️ Satellite</button>
     <button class="pill" id="colToggle">🚧 Collisioni</button>
     <button class="pill" id="pinBtn">📍 Pin</button>
+    <button class="pill" id="movePinBtn">✋ Sposta POI</button>
     <button class="pill" id="undoPinBtn">↩️ Annulla</button>
   </div>
   <div id="hint">WASD / Joystick · E Saluta · Q Cenno · F Flex · R Mezzo</div>
@@ -91,13 +93,40 @@ function showToast(msg) {
 let buildings = [];
 let roadsGeo = [];
 let osmPois = [];
-let customPois = JSON.parse(localStorage.getItem('morsasco_pois') || '[]');
+let customPois = JSON.parse(localStorage.getItem('morsasco_pois_v3') || '[]');
 let collisionsOn = true;
+let movePinMode = false;
+let draggingPoi = null;
+
 const colBtn = document.getElementById('colToggle');
 colBtn.onclick = () => {
   collisionsOn = !collisionsOn;
   colBtn.textContent = collisionsOn ? `🚧 Collisioni (${buildings.length})` : '👻 Ghost';
 };
+
+const movePinBtn = document.getElementById('movePinBtn');
+movePinBtn.onclick = () => {
+  movePinMode = !movePinMode;
+  movePinBtn.classList.toggle('active', movePinMode);
+  canvas.style.pointerEvents = movePinMode ? 'auto' : 'none';
+  showToast(movePinMode ? 'Trascina un POI sul punto giusto' : 'Modalità spostamento chiusa');
+};
+
+function polygonCentroid(rings) {
+  const ring = rings && rings[0];
+  if (!ring || !ring.length) return null;
+  let sumLng = 0, sumLat = 0, n = 0;
+  for (let i = 0; i < ring.length; i++) {
+    const pt = ring[i];
+    if (Array.isArray(pt) && pt.length >= 2) {
+      sumLng += pt[0];
+      sumLat += pt[1];
+      n++;
+    }
+  }
+  if (!n) return null;
+  return [sumLng / n, sumLat / n];
+}
 
 function getAllPois() {
   return [...customPois, ...osmPois];
@@ -105,23 +134,34 @@ function getAllPois() {
 
 function syncPoisFromGeojson(feats) {
   const seen = new Set();
-  osmPois = (feats || [])
-    .filter(f => f.properties && f.properties.name && f.geometry)
-    .map(f => {
-      let c = null;
-      if (f.geometry.type === 'Point') c = f.geometry.coordinates;
-      else if (f.geometry.type === 'Polygon') c = f.geometry.coordinates?.[0]?.[0];
-      else if (f.geometry.type === 'MultiPolygon') c = f.geometry.coordinates?.[0]?.[0]?.[0];
-      else if (f.geometry.type === 'LineString') c = f.geometry.coordinates?.[Math.floor(f.geometry.coordinates.length / 2)];
-      if (!c) return null;
-      const name = String(f.properties.name).trim();
-      const key = `${name}_${c[1].toFixed(4)}_${c[0].toFixed(4)}`;
-      if (seen.has(key)) return null;
-      seen.add(key);
-      return { name, lat: c[1], lng: c[0], fromOsm: true };
-    })
-    .filter(Boolean)
-    .slice(0, 30);
+  const extracted = [];
+  for (const f of (feats || [])) {
+    if (!f.properties || !f.properties.name || !f.geometry) continue;
+    const name = String(f.properties.name).trim();
+    if (!name) continue;
+
+    let c = null;
+    if (f.geometry.type === 'Point') {
+      c = f.geometry.coordinates;
+    } else if (f.geometry.type === 'Polygon') {
+      c = polygonCentroid(f.geometry.coordinates);
+    } else if (f.geometry.type === 'MultiPolygon') {
+      c = polygonCentroid(f.geometry.coordinates?.[0]);
+    } else if (f.geometry.type === 'LineString') {
+      const coords = f.geometry.coordinates || [];
+      if (coords.length) c = coords[Math.floor(coords.length / 2)];
+    }
+    if (!c || c.length < 2) continue;
+
+    const lat = c[1], lng = c[0];
+    const key = `${name.toLowerCase()}_${lat.toFixed(3)}_${lng.toFixed(3)}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    extracted.push({ name, lat, lng, fromOsm: true });
+  }
+  // Se l'utente ha spostato/creato un POI custom con lo stesso nome, nasconde il duplicato OSM
+  const customNames = new Set(customPois.map(p => p.name.toLowerCase()));
+  osmPois = extracted.filter(p => !customNames.has(p.name.toLowerCase())).slice(0, 30);
 }
 
 async function loadMapData() {
@@ -155,7 +195,11 @@ async function loadMapData() {
       const d = await r.json();
       const els = d.elements || [];
       buildings = els.filter(el => el.geometry && el.geometry.length >= 3).map(el => el.geometry.map(pt => ({ lat: pt.lat, lng: pt.lon })));
-      osmPois = els.filter(el => el.type === 'node' && el.tags && el.tags.name).slice(0, 25).map(el => ({ name: el.tags.name, lat: el.lat, lng: el.lon, fromOsm: true }));
+      const customNames = new Set(customPois.map(p => p.name.toLowerCase()));
+      osmPois = els
+        .filter(el => el.type === 'node' && el.tags && el.tags.name && !customNames.has(el.tags.name.toLowerCase()))
+        .slice(0, 25)
+        .map(el => ({ name: el.tags.name, lat: el.lat, lng: el.lon, fromOsm: true }));
       colBtn.textContent = `🚧 Collisioni (${buildings.length})`;
     } catch (_) {
       colBtn.textContent = '⚠️ Offline';
@@ -168,17 +212,60 @@ document.getElementById('pinBtn').onclick = () => {
   const p = CREW[activeIdx];
   const name = (prompt('Nome del punto (es. Morsy Bar, Castello, Campetto):') || '').trim();
   if (!name) return;
-  customPois.push({ name, lat: p.lat, lng: p.lng, custom: true });
-  localStorage.setItem('morsasco_pois', JSON.stringify(customPois));
+  customPois = customPois.filter(x => x.name.toLowerCase() !== name.toLowerCase());
+  osmPois = osmPois.filter(x => x.name.toLowerCase() !== name.toLowerCase());
+  customPois.unshift({ name, lat: p.lat, lng: p.lng, custom: true });
+  localStorage.setItem('morsasco_pois_v3', JSON.stringify(customPois));
   showToast(`Salvato: ${name}`);
 };
 
 document.getElementById('undoPinBtn').onclick = () => {
   if (!customPois.length) return showToast('Nessun pin da annullare');
-  const removed = customPois.pop();
-  localStorage.setItem('morsasco_pois', JSON.stringify(customPois));
+  const removed = customPois.shift();
+  localStorage.setItem('morsasco_pois_v3', JSON.stringify(customPois));
   showToast(`Rimosso: ${removed.name}`);
 };
+
+// Drag POI direttamente sul canvas quando movePinMode è attivo
+canvas.addEventListener('pointerdown', e => {
+  if (!movePinMode) return;
+  const rect = canvas.getBoundingClientRect();
+  const mx = e.clientX - rect.left, my = e.clientY - rect.top;
+  const pois = getAllPois();
+  let hit = null, best = 28;
+  for (const poi of pois) {
+    const pt = map.latLngToContainerPoint([poi.lat, poi.lng]);
+    const d = Math.hypot(pt.x - mx, pt.y - my);
+    if (d < best) { best = d; hit = poi; }
+  }
+  if (!hit) return;
+  if (!hit.custom) {
+    osmPois = osmPois.filter(x => x !== hit);
+    const promoted = { name: hit.name, lat: hit.lat, lng: hit.lng, custom: true };
+    customPois.unshift(promoted);
+    draggingPoi = promoted;
+  } else {
+    draggingPoi = hit;
+  }
+  canvas.setPointerCapture(e.pointerId);
+});
+
+canvas.addEventListener('pointermove', e => {
+  if (!movePinMode || !draggingPoi) return;
+  const rect = canvas.getBoundingClientRect();
+  const ll = map.containerPointToLatLng([e.clientX - rect.left, e.clientY - rect.top]);
+  draggingPoi.lat = ll.lat;
+  draggingPoi.lng = ll.lng;
+});
+
+function finishDragPoi() {
+  if (!draggingPoi) return;
+  localStorage.setItem('morsasco_pois_v3', JSON.stringify(customPois));
+  showToast(`Spostato: ${draggingPoi.name}`);
+  draggingPoi = null;
+}
+canvas.addEventListener('pointerup', finishDragPoi);
+canvas.addEventListener('pointercancel', finishDragPoi);
 
 function pointInPoly(lat, lng, poly) {
   let inside = false;
@@ -307,8 +394,9 @@ function drawPOIs() {
   for (const poi of pois) {
     const pt = map.latLngToContainerPoint([poi.lat, poi.lng]);
     if (pt.x < -120 || pt.y < -60 || pt.x > canvas.width + 120 || pt.y > canvas.height + 60) continue;
-    ctx.beginPath(); ctx.arc(pt.x, pt.y, poi.custom ? 8 : 6, 0, Math.PI * 2);
-    ctx.fillStyle = poi.custom ? '#38bdf8' : '#facc15';
+    const isDragged = draggingPoi === poi;
+    ctx.beginPath(); ctx.arc(pt.x, pt.y, isDragged ? 11 : (poi.custom ? 8 : 6), 0, Math.PI * 2);
+    ctx.fillStyle = isDragged ? '#22c55e' : (poi.custom ? '#38bdf8' : '#facc15');
     ctx.fill(); ctx.strokeStyle = '#111'; ctx.lineWidth = 2; ctx.stroke();
     ctx.font = '700 11px system-ui';
     const w = ctx.measureText(poi.name).width + 12;
@@ -373,68 +461,4 @@ function loop(now) {
   if (mag > 1) { ix /= mag; iy /= mag; }
 
   const targetSpeed = mag > 0.05
-    ? (riding ? (p.isCar ? SPEED_CAR : SPEED_SCOOTER) : SPEED_WALK) * mag
-    : 0;
-  currentSpeedMs += (targetSpeed - currentSpeedMs) * Math.min(1, dt * 6);
-
-  if (currentSpeedMs > 0.05) {
-    if (mag > 0.05) p.ang = Math.atan2(iy, ix);
-    const metersEast = Math.cos(p.ang) * currentSpeedMs * dt;
-    const metersNorth = -Math.sin(p.ang) * currentSpeedMs * dt;
-    const { dLat, dLng } = metersToLatLng(metersEast, metersNorth, p.lat);
-
-    let moved = false;
-    if (!isBlocked(p.lat, p.lng + dLng)) { p.lng += dLng; moved = true; }
-    if (!isBlocked(p.lat + dLat, p.lng)) { p.lat += dLat; moved = true; }
-    if (!moved) currentSpeedMs *= 0.2;
-
-    if (riding && currentSpeedMs > 7 && Math.random() < 0.35) {
-      skidMarks.push({ lat: p.lat, lng: p.lng, life: 1 });
-      if (skidMarks.length > 90) skidMarks.shift();
-    }
-  }
-
-  map.setView([p.lat, p.lng], map.getZoom(), { animate: false });
-
-  const pois = getAllPois();
-  if (pois.length) {
-    let nearest = pois[0], best = Infinity;
-    for (const poi of pois) {
-      const d = map.distance([p.lat, p.lng], [poi.lat, poi.lng]);
-      if (d < best) { best = d; nearest = poi; }
-    }
-    document.getElementById('loc').textContent = `${nearest.name} (${Math.round(best)}m)`;
-  } else {
-    document.getElementById('loc').textContent = 'Morsasco';
-  }
-  updateRideHud();
-
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-  drawRoadsOverlay();
-
-  for (let i = skidMarks.length - 1; i >= 0; i--) {
-    const s = skidMarks[i];
-    s.life -= dt * 0.25;
-    if (s.life <= 0) { skidMarks.splice(i, 1); continue; }
-    const pt = map.latLngToContainerPoint([s.lat, s.lng]);
-    ctx.fillStyle = `rgba(20,20,20,${s.life * 0.45})`;
-    ctx.beginPath(); ctx.arc(pt.x, pt.y, 4, 0, Math.PI * 2); ctx.fill();
-  }
-
-  drawPOIs();
-  CREW.forEach((c, i) => { if (i !== activeIdx) drawChar(c, false, now); });
-  drawChar(p, true, now);
-
-  requestAnimationFrame(loop);
-}
-requestAnimationFrame(loop);
-</script>
-</body>
-</html>
-'''
-
-with open('index.html', 'w', encoding='utf-8') as f:
-    f.write(html_code)
-
-print("Saved index.html, bytes:", len(html_code))
-
+    ? (riding ? (p.isCar ? SPEED_CAR : SPEED_SCOOTER) : SPEE
