@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
-<title>Morsasco Hangout — Collisioni Reali</title>
+<title>Morsasco Hangout — Index Completo</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <style>
@@ -13,7 +13,7 @@
   #game{position:fixed;inset:0;width:100vw;height:100vh;z-index:2;pointer-events:none}
   .leaflet-control-attribution,.leaflet-control-zoom{display:none!important}
   #hud{position:fixed;inset:0;z-index:3;pointer-events:none}
-  .bar{position:fixed;top:10px;left:10px;display:flex;gap:8px;align-items:center;pointer-events:auto;flex-wrap:wrap;max-width:90vw}
+  .bar{position:fixed;top:10px;left:10px;display:flex;gap:8px;align-items:center;pointer-events:auto;flex-wrap:wrap;max-width:92vw}
   .pill{background:rgba(15,17,22,.88);color:#fff;border:1px solid rgba(255,255,255,.18);border-radius:999px;padding:7px 12px;font-size:12px;font-weight:700;backdrop-filter:blur(6px)}
   button.pill,select.pill{cursor:pointer}
   button.pill:active{transform:scale(.96);background:rgba(40,44,54,.95)}
@@ -36,7 +36,7 @@
     <select class="pill" id="charSelect"></select>
     <div class="pill" id="rideInfo">A piedi · 0 km/h</div>
     <button class="pill" id="mapToggle">🛰️ Satellite</button>
-    <button class="pill" id="colToggle">🚧 Carico edifici...</button>
+    <button class="pill" id="colToggle">🚧 Carico export.geojson...</button>
   </div>
   <div id="hint">WASD / Joystick · E Saluta · Q Cenno · F Flex · R Mezzo</div>
   <div id="joy"><div id="knob"></div></div>
@@ -74,8 +74,8 @@ document.getElementById('mapToggle').onclick = () => {
   else { map.removeLayer(satLayer); streetLayer.addTo(map); document.getElementById('mapToggle').textContent = '🗺️ Strade'; }
 };
 
-// --- COLLISIONI EDIFICI REALI DA OPENSTREETMAP (OVERPASS API) ---
-let buildings = []; // array di poligoni [{lat, lng}, ...]
+let buildings = [];
+let roadsGeo = [];
 let collisionsOn = true;
 const colBtn = document.getElementById('colToggle');
 colBtn.onclick = () => {
@@ -84,24 +84,49 @@ colBtn.onclick = () => {
 };
 
 async function loadBuildings() {
-  const query = `[out:json][timeout:15];(way["building"](44.6625,8.5495,44.6695,8.5585););out geom;`;
   try {
-    const res = await fetch('https://overpass-api.de/api/interpreter', {
-      method: 'POST',
-      body: 'data=' + encodeURIComponent(query)
-    });
+    const res = await fetch('./export.geojson');
+    if (!res.ok) throw new Error('HTTP');
     const data = await res.json();
-    buildings = (data.elements || [])
-      .filter(el => el.geometry && el.geometry.length >= 3)
-      .map(el => el.geometry.map(pt => ({ lat: pt.lat, lng: pt.lon })));
-    colBtn.textContent = `🚧 Collisioni ON (${buildings.length})`;
+    const feats = data.features || [];
+
+    buildings = feats
+      .filter(f => f.geometry && f.properties && f.properties.building)
+      .flatMap(f => {
+        if (f.geometry.type === 'Polygon') {
+          return [f.geometry.coordinates[0].map(pt => ({ lat: pt[1], lng: pt[0] }))];
+        }
+        if (f.geometry.type === 'MultiPolygon') {
+          return f.geometry.coordinates.map(poly => poly[0].map(pt => ({ lat: pt[1], lng: pt[0] })));
+        }
+        return [];
+      });
+
+    roadsGeo = feats
+      .filter(f => f.geometry && f.properties && f.properties.highway && (f.geometry.type === 'LineString' || f.geometry.type === 'MultiLineString'))
+      .flatMap(f => {
+        if (f.geometry.type === 'LineString') return [f.geometry.coordinates.map(pt => ({ lat: pt[1], lng: pt[0] }))];
+        return f.geometry.coordinates.map(line => line.map(pt => ({ lat: pt[1], lng: pt[0] })));
+      });
+
+    colBtn.textContent = buildings.length
+      ? `🚧 Collisioni ON (${buildings.length})`
+      : '⚠️ Zero edifici nel GeoJSON';
   } catch (e) {
-    colBtn.textContent = '⚠️ Edifici offline';
+    // Fallback Overpass se export.geojson non è ancora presente
+    try {
+      const q = `[out:json][timeout:12];(way["building"](44.6625,8.5495,44.6695,8.5585););out geom;`;
+      const r = await fetch('https://overpass-api.de/api/interpreter', { method: 'POST', body: 'data=' + encodeURIComponent(q) });
+      const d = await r.json();
+      buildings = (d.elements || []).filter(el => el.geometry && el.geometry.length >= 3).map(el => el.geometry.map(pt => ({ lat: pt.lat, lng: pt.lon })));
+      colBtn.textContent = `🚧 Overpass ON (${buildings.length})`;
+    } catch (_) {
+      colBtn.textContent = '⚠️ export.geojson non trovato';
+    }
   }
 }
 loadBuildings();
 
-// Point-in-polygon (ray casting)
 function pointInPoly(lat, lng, poly) {
   let inside = false;
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
@@ -143,7 +168,7 @@ const CREW = [
   { id:'Etto', top:'#f8fafc', vehicle:'Seat Ibiza', carColor:'#94a3b8', isCar:true, lat:44.66670, lng:8.55510, ang:0 },
   { id:'Enri', top:'#22252a', vehicle:'VW Polo', carColor:'#38bdf8', isCar:true, lat:44.66580, lng:8.55350, ang:0 },
   { id:'Die', top:'#1f2329', vehicle:'Panda Arancione', carColor:'#f97316', isCar:true, lat:44.66495, lng:8.55420, ang:0 },
-  { id:'Gio', top:'#111827', carColor:'#dc2626', isCar:true, vehicle:'Alfa Mito', lat:44.66510, lng:8.55460, ang:0 },
+  { id:'Gio', top:'#111827', carColor:'#dc2626', isCar:true, lat:44.66510, lng:8.55460, ang:0 },
   { id:'Pimpo', top:'#374151', jbl:true, vehicle:null, lat:44.66620, lng:8.55378, ang:0 }
 ];
 
@@ -213,6 +238,23 @@ function metersToLatLng(metersEast, metersNorth, lat) {
     dLat: metersNorth / 111320,
     dLng: metersEast / (111320 * Math.cos(lat * Math.PI / 180))
   };
+}
+
+function drawRoadsOverlay() {
+  if (!roadsGeo.length) return;
+  ctx.save();
+  ctx.strokeStyle = 'rgba(250, 204, 21, 0.25)';
+  ctx.lineWidth = 3;
+  for (const line of roadsGeo) {
+    ctx.beginPath();
+    line.forEach((pt, idx) => {
+      const p = map.latLngToContainerPoint([pt.lat, pt.lng]);
+      if (idx === 0) ctx.moveTo(p.x, p.y);
+      else ctx.lineTo(p.x, p.y);
+    });
+    ctx.stroke();
+  }
+  ctx.restore();
 }
 
 function drawPOIs() {
@@ -294,7 +336,6 @@ function loop(now) {
     const metersNorth = -Math.sin(p.ang) * currentSpeedMs * dt;
     const { dLat, dLng } = metersToLatLng(metersEast, metersNorth, p.lat);
 
-    // Controllo collisione separato su X e Y così scivoli lungo i muri
     let moved = false;
     if (!isBlocked(p.lat, p.lng + dLng)) { p.lng += dLng; moved = true; }
     if (!isBlocked(p.lat + dLat, p.lng)) { p.lat += dLat; moved = true; }
@@ -317,6 +358,7 @@ function loop(now) {
   updateRideHud();
 
   ctx.clearRect(0, 0, canvas.width, canvas.height);
+  drawRoadsOverlay();
 
   for (let i = skidMarks.length - 1; i >= 0; i--) {
     const s = skidMarks[i];
