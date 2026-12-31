@@ -3,224 +3,342 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
-<title>Morsasco Hangout</title>
+<title>Morsasco Hangout — Real Map</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <style>
   *{box-sizing:border-box;user-select:none;-webkit-user-select:none;touch-action:none}
-    html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#111;font-family:system-ui,-apple-system,sans-serif}
-      canvas{display:block;width:100vw;height:100vh}
-        #hud{position:fixed;inset:0;pointer-events:none}
-          .bar{position:fixed;top:10px;left:10px;display:flex;gap:8px;align-items:center;pointer-events:auto;flex-wrap:wrap;max-width:74vw}
-            .pill{background:rgba(15,17,22,.82);color:#fff;border:1px solid rgba(255,255,255,.16);border-radius:999px;padding:6px 11px;font-size:12px;font-weight:700;backdrop-filter:blur(6px)}
-              select.pill{cursor:pointer}
-                #joy{position:fixed;left:22px;bottom:22px;width:128px;height:128px;border-radius:50%;background:rgba(255,255,255,.08);border:2px solid rgba(255,255,255,.22);pointer-events:auto}
-                  #knob{position:absolute;left:38px;top:38px;width:52px;height:52px;border-radius:50%;background:rgba(255,255,255,.45)}
-                    #actions{position:fixed;right:20px;bottom:20px;display:grid;grid-template-columns:repeat(2,74px);gap:10px;pointer-events:auto}
-                      .btn{height:58px;border-radius:16px;border:1px solid rgba(255,255,255,.22);background:rgba(20,23,30,.85);color:#fff;font-weight:800;font-size:12px;cursor:pointer}
-                        .btn:active{transform:scale(.96);background:rgba(255,255,255,.22)}
-                          #hint{position:fixed;top:10px;right:12px;background:rgba(15,17,22,.75);color:#ddd;padding:6px 10px;border-radius:10px;font-size:11px;border:1px solid rgba(255,255,255,.12)}
-                          </style>
-                          </head>
-                          <body>
-                          <canvas id="c"></canvas>
-                          <div id="hud">
-                            <div class="bar">
-                                <div class="pill" id="loc">Castello di Morsasco</div>
-                                    <select class="pill" id="charSelect"></select>
-                                        <div class="pill" id="rideInfo">A piedi</div>
-                                          </div>
-                                            <div id="hint">WASD / Joystick · E Saluta · Q Cenno · F Flex · R Sali/Scendi</div>
-                                              <div id="joy"><div id="knob"></div></div>
-                                                <div id="actions">
-                                                    <button class="btn" id="btnWave">👋 Saluta</button>
-                                                        <button class="btn" id="btnRide">🛵 Mezzo</button>
-                                                            <button class="btn" id="btnNod">🫡 Cenno</button>
-                                                                <button class="btn" id="btnFlex">💪 Flex</button>
-                                                                  </div>
-                                                                  </div>
-                                                                  <script>
-                                                                  const canvas = document.getElementById('c');
-                                                                  const ctx = canvas.getContext('2d');
-                                                                  function resize(){canvas.width=innerWidth;canvas.height=innerHeight;}
-                                                                  addEventListener('resize',resize); resize();
+  html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#111;font-family:system-ui,-apple-system,sans-serif}
+  #map{position:fixed;inset:0;width:100vw;height:100vh;z-index:1;background:#1f2421}
+  #game{position:fixed;inset:0;width:100vw;height:100vh;z-index:2;pointer-events:none}
+  .leaflet-control-attribution,.leaflet-control-zoom{display:none!important}
+  #hud{position:fixed;inset:0;z-index:3;pointer-events:none}
+  .bar{position:fixed;top:10px;left:10px;display:flex;gap:8px;align-items:center;pointer-events:auto;flex-wrap:wrap;max-width:85vw}
+  .pill{background:rgba(15,17,22,.88);color:#fff;border:1px solid rgba(255,255,255,.18);border-radius:999px;padding:7px 12px;font-size:12px;font-weight:700;backdrop-filter:blur(6px)}
+  button.pill,select.pill{cursor:pointer}
+  button.pill:active{transform:scale(.96);background:rgba(40,44,54,.95)}
+  #joy{position:fixed;left:22px;bottom:22px;width:128px;height:128px;border-radius:50%;background:rgba(15,17,22,.45);border:2px solid rgba(255,255,255,.28);pointer-events:auto}
+  #knob{position:absolute;left:38px;top:38px;width:52px;height:52px;border-radius:50%;background:rgba(255,255,255,.65);box-shadow:0 2px 10px rgba(0,0,0,.4)}
+  #actions{position:fixed;right:20px;bottom:20px;display:grid;grid-template-columns:repeat(2,78px);gap:10px;pointer-events:auto}
+  .btn{height:58px;border-radius:16px;border:1px solid rgba(255,255,255,.24);background:rgba(15,17,22,.88);color:#fff;font-weight:800;font-size:12px;cursor:pointer;box-shadow:0 4px 12px rgba(0,0,0,.35)}
+  .btn:active{transform:scale(.95);background:rgba(255,255,255,.22)}
+  #hint{position:fixed;top:10px;right:12px;background:rgba(15,17,22,.78);color:#ddd;padding:6px 10px;border-radius:10px;font-size:11px;border:1px solid rgba(255,255,255,.14)}
+  @media(max-width:700px){#hint{display:none}}
+</style>
+</head>
+<body>
+<div id="map"></div>
+<canvas id="game"></canvas>
 
-                                                                  const WORLD = { w: 2600, h: 1900 };
-                                                                  const POIS = [
-                                                                    { name:'Castello di Morsasco', x:1300, y:430, r:210, color:'#7c6f64' },
-                                                                      { name:'Via Giacomo Matteotti', x:1300, y:960, r:170, color:'#5c6370' },
-                                                                        { name:'Morsy Bar', x:940, y:900, r:120, color:'#8b5a2b' },
-                                                                          { name:'Pieve dei Santi Nazario e Celso', x:1720, y:880, r:140, color:'#8d8275' },
-                                                                            { name:'Belvedere / Campetto', x:1260, y:1520, r:170, color:'#4b7b52' }
-                                                                            ];
+<div id="hud">
+  <div class="bar">
+    <div class="pill" id="loc">Castello di Morsasco</div>
+    <select class="pill" id="charSelect"></select>
+    <div class="pill" id="rideInfo">A piedi</div>
+    <button class="pill" id="mapToggle">🛰️ Satellite</button>
+  </div>
+  <div id="hint">WASD / Joystick · E Saluta · Q Cenno · F Flex · R Mezzo</div>
+  <div id="joy"><div id="knob"></div></div>
+  <div id="actions">
+    <button class="btn" id="btnWave">👋 Saluta</button>
+    <button class="btn" id="btnRide">🛵 Mezzo</button>
+    <button class="btn" id="btnNod">🫡 Cenno</button>
+    <button class="btn" id="btnFlex">💪 Flex</button>
+  </div>
+</div>
 
-                                                                            const ROADS = [
-                                                                              {x:1200,y:430,w:200,h:1180},
-                                                                                {x:620,y:880,w:1360,h:160},
-                                                                                  {x:780,y:540,w:140,h:960},
-                                                                                    {x:1680,y:540,w:140,h:960},
-                                                                                      {x:860,y:1460,w:920,h:140}
-                                                                                      ];
+<script>
+// Centro reale di Morsasco (AL) - Castello Pallavicino
+const CENTER = { lat: 44.6664, lng: 8.5539 };
 
-                                                                                      const CREW = [
-                                                                                        { id:'Laro', hat:'#9aa0a6', top:'#1b1d21', fur:'#b8bec4', body:1.25, vehicle:null, x:1240, y:490 },
-                                                                                          { id:'Sam', hat:'#f3f4f6', top:'#5c3a21', glasses:'clear', vehicle:null, x:1330, y:475 },
-                                                                                            { id:'Matte', hair:'long_band', top:'#1e2024', shoes:'#111', vehicle:null, x:1380, y:520 },
-                                                                                              { id:'Dario', hair:'#3b2f2f', top:'#4b6584', vehicle:'SH', carColor:'#e5e7eb', x:1180, y:540 },
-                                                                                                { id:'Edo', mask:'#111', top:'#18181b', crocs:'#d4d4d8', vehicle:null, x:1450, y:485 },
-                                                                                                  { id:'Gianu', gloves:'#111', top:'#141518', jacket2:'#2f3542', vehicle:'Liberty 50', carColor:'#cbd5e1', x:1040, y:920 },
-                                                                                                    { id:'Etto', curls:'#2b1d14', top:'#f8fafc', vehicle:'Seat Ibiza', carColor:'#94a3b8', x:1690, y:940 },
-                                                                                                      { id:'Enri', baldTop:true, glasses:'#111', top:'#22252a', vehicle:'VW Polo', carColor:'#38bdf8', x:1560, y:1020 },
-                                                                                                        { id:'Die', fringe:true, glasses:'#111', top:'#1f2329', vehicle:'Panda Arancione', carColor:'#f97316', x:1120, y:1480 },
-                                                                                                          { id:'Gio', hoodUp:true, top:'#111827', shine:true, vehicle:'Alfa Mito', carColor:'#dc2626', x:1420, y:1480 },
-                                                                                                            { id:'Pimpo', gloves:'#111', top:'#374151', jbl:true, vehicle:null, x:1295, y:565 }
-                                                                                                            ];
+const map = L.map('map', {
+  center: [CENTER.lat, CENTER.lng],
+  zoom: 18,
+  zoomControl: false,
+  attributionControl: false,
+  dragging: false,
+  scrollWheelZoom: false,
+  doubleClickZoom: false,
+  boxZoom: false,
+  keyboard: false,
+  touchZoom: false
+});
 
-                                                                                                            let activeIdx = 0;
-                                                                                                            let riding = false;
-                                                                                                            const keys = {};
-                                                                                                            addEventListener('keydown', e => {
-                                                                                                              keys[e.key.toLowerCase()] = true;
-                                                                                                                if(e.key.toLowerCase()==='e') triggerEmote('wave');
-                                                                                                                  if(e.key.toLowerCase()==='q') triggerEmote('nod');
-                                                                                                                    if(e.key.toLowerCase()==='f') triggerEmote('flex');
-                                                                                                                      if(e.key.toLowerCase()==='r') toggleRide();
-                                                                                                                      });
-                                                                                                                      addEventListener('keyup', e => keys[e.key.toLowerCase()] = false);
+const satLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+  maxZoom: 19
+}).addTo(map);
 
-                                                                                                                      const select = document.getElementById('charSelect');
-                                                                                                                      CREW.forEach((p,i)=>{
-                                                                                                                        const opt = document.createElement('option');
-                                                                                                                          opt.value = i; opt.textContent = p.id + (p.vehicle ? ` (${p.vehicle})` : '');
-                                                                                                                            select.appendChild(opt);
-                                                                                                                            });
-                                                                                                                            select.addEventListener('change', ()=>{ activeIdx = +select.value; riding = false; updateRideHud(); });
+const streetLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  maxZoom: 19
+});
 
-                                                                                                                            function updateRideHud(){
-                                                                                                                              const p = CREW[activeIdx];
-                                                                                                                                document.getElementById('rideInfo').textContent = riding && p.vehicle ? `A bordo: ${p.vehicle}` : (p.vehicle ? `Vicino a: ${p.vehicle} (R)` : 'A piedi');
-                                                                                                                                }
-                                                                                                                                function toggleRide(){
-                                                                                                                                  const p = CREW[activeIdx];
-                                                                                                                                    if(!p.vehicle) return;
-                                                                                                                                      riding = !riding;
-                                                                                                                                        updateRideHud();
-                                                                                                                                        }
-                                                                                                                                        function triggerEmote(type){
-                                                                                                                                          const p = CREW[activeIdx];
-                                                                                                                                            p.emote = { type, until: performance.now() + 1400 };
-                                                                                                                                            }
+let isSat = true;
+document.getElementById('mapToggle').onclick = () => {
+  isSat = !isSat;
+  if (isSat) {
+    map.removeLayer(streetLayer);
+    satLayer.addTo(map);
+    document.getElementById('mapToggle').textContent = '🛰️ Satellite';
+  } else {
+    map.removeLayer(satLayer);
+    streetLayer.addTo(map);
+    document.getElementById('mapToggle').textContent = '🗺️ Strade';
+  }
+};
 
-                                                                                                                                            document.getElementById('btnWave').onclick = ()=>triggerEmote('wave');
-                                                                                                                                            document.getElementById('btnNod').onclick = ()=>triggerEmote('nod');
-                                                                                                                                            document.getElementById('btnFlex').onclick = ()=>triggerEmote('flex');
-                                                                                                                                            document.getElementById('btnRide').onclick = toggleRide;
+const POIS = [
+  { name: 'Castello di Morsasco', lat: 44.6664, lng: 8.5539 },
+  { name: 'Via Giacomo Matteotti', lat: 44.6656, lng: 8.5533 },
+  { name: 'Morsy Bar', lat: 44.6652, lng: 8.5529 },
+  { name: 'Pieve di San Nazario', lat: 44.6668, lng: 8.5554 },
+  { name: 'Belvedere / Campetto', lat: 44.6645, lng: 8.5546 }
+];
 
-                                                                                                                                            // Touch joystick
-                                                                                                                                            const joy = document.getElementById('joy'), knob = document.getElementById('knob');
-                                                                                                                                            let joyVec = {x:0,y:0}, joyId = null;
-                                                                                                                                            joy.addEventListener('pointerdown', e=>{ joyId = e.pointerId; moveJoy(e); });
-                                                                                                                                            addEventListener('pointermove', e=>{ if(e.pointerId===joyId) moveJoy(e); });
-                                                                                                                                            addEventListener('pointerup', e=>{ if(e.pointerId===joyId){ joyId=null; joyVec={x:0,y:0}; knob.style.left='38px'; knob.style.top='38px'; }});
-                                                                                                                                            function moveJoy(e){
-                                                                                                                                              const r = joy.getBoundingClientRect();
-                                                                                                                                                const cx = r.left + r.width/2, cy = r.top + r.height/2;
-                                                                                                                                                  let dx = e.clientX - cx, dy = e.clientY - cy;
-                                                                                                                                                    const max = 38, d = Math.hypot(dx,dy) || 1;
-                                                                                                                                                      if(d > max){ dx = dx/d*max; dy = dy/d*max; }
-                                                                                                                                                        knob.style.left = (38+dx)+'px'; knob.style.top = (38+dy)+'px';
-                                                                                                                                                          joyVec.x = dx/max; joyVec.y = dy/max;
-                                                                                                                                                          }
+const CREW = [
+  { id:'Laro', hat:'#9aa0a6', top:'#1b1d21', fur:'#d1d5db', body:1.22, vehicle:null, lat:44.66642, lng:8.55385, ang:0 },
+  { id:'Sam', hat:'#f3f4f6', top:'#5c3a21', glasses:'clear', vehicle:null, lat:44.66646, lng:8.55398, ang:0 },
+  { id:'Matte', hair:'long_band', top:'#1e2024', vehicle:null, lat:44.66635, lng:8.55405, ang:0 },
+  { id:'Dario', top:'#4b6584', vehicle:'SH', carColor:'#e5e7eb', isCar:false, lat:44.66628, lng:8.55372, ang:0 },
+  { id:'Edo', mask:'#111', top:'#18181b', vehicle:null, lat:44.66648, lng:8.55412, ang:0 },
+  { id:'Gianu', gloves:'#111', top:'#141518', vehicle:'Liberty 50', carColor:'#cbd5e1', isCar:false, lat:44.66552, lng:8.55320, ang:0 },
+  { id:'Etto', top:'#f8fafc', vehicle:'Seat Ibiza', carColor:'#94a3b8', isCar:true, lat:44.66670, lng:8.55510, ang:0 },
+  { id:'Enri', glasses:'#111', top:'#22252a', vehicle:'VW Polo', carColor:'#38bdf8', isCar:true, lat:44.66580, lng:8.55350, ang:0 },
+  { id:'Die', glasses:'#111', top:'#1f2329', vehicle:'Panda Arancione', carColor:'#f97316', isCar:true, lat:44.66495, lng:8.55420, ang:0 },
+  { id:'Gio', hoodUp:true, top:'#111827', shine:true, vehicle:'Alfa Mito', carColor:'#dc2626', isCar:true, lat:44.66510, lng:8.55460, ang:0 },
+  { id:'Pimpo', gloves:'#111', top:'#374151', jbl:true, vehicle:null, lat:44.66630, lng:8.55392, ang:0 }
+];
 
-                                                                                                                                                          function drawWorld(){
-                                                                                                                                                            ctx.fillStyle = '#36533b';
-                                                                                                                                                              ctx.fillRect(0,0,WORLD.w,WORLD.h);
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+function resize() { canvas.width = innerWidth; canvas.height = innerHeight; map.invalidateSize(); }
+addEventListener('resize', resize); resize();
 
-                                                                                                                                                                // Strade
-                                                                                                                                                                  ctx.fillStyle = '#2b2f36';
-                                                                                                                                                                    for(const r of ROADS) ctx.fillRect(r.x,r.y,r.w,r.h);
+let activeIdx = 0;
+let riding = false;
+const skidMarks = [];
+const keys = {};
 
-                                                                                                                                                                      // POI
-                                                                                                                                                                        for(const poi of POIS){
-                                                                                                                                                                            ctx.beginPath();
-                                                                                                                                                                                ctx.arc(poi.x,poi.y,poi.r,0,Math.PI*2);
-                                                                                                                                                                                    ctx.fillStyle = poi.color + '44';
-                                                                                                                                                                                        ctx.fill();
-                                                                                                                                                                                            ctx.lineWidth = 3;
-                                                                                                                                                                                                ctx.strokeStyle = poi.color;
-                                                                                                                                                                                                    ctx.stroke();
-                                                                                                                                                                                                        ctx.fillStyle = '#fff';
-                                                                                                                                                                                                            ctx.font = '700 18px system-ui';
-                                                                                                                                                                                                                ctx.textAlign = 'center';
-                                                                                                                                                                                                                    ctx.fillText(poi.name, poi.x, poi.y - poi.r + 28);
-                                                                                                                                                                                                                      }
-                                                                                                                                                                                                                      }
+addEventListener('keydown', e => {
+  const k = e.key.toLowerCase();
+  keys[k] = true;
+  if (k === 'e') triggerEmote('wave');
+  if (k === 'q') triggerEmote('nod');
+  if (k === 'f') triggerEmote('flex');
+  if (k === 'r') toggleRide();
+});
+addEventListener('keyup', e => keys[e.key.toLowerCase()] = false);
 
-                                                                                                                                                                                                                      function drawChar(p, isActive, now){
-                                                                                                                                                                                                                        if(p.vehicle){
-                                                                                                                                                                                                                            const isCar = ['Seat Ibiza','VW Polo','Panda Arancione','Alfa Mito'].includes(p.vehicle);
-                                                                                                                                                                                                                                ctx.fillStyle = p.carColor;
-                                                                                                                                                                                                                                    ctx.beginPath();
-                                                                                                                                                                                                                                        ctx.roundRect(p.x - (isCar?26:16), p.y - (isCar?14:9), isCar?52:32, isCar?28:18, 7);
-                                                                                                                                                                                                                                            ctx.fill();
-                                                                                                                                                                                                                                                ctx.strokeStyle = '#111'; ctx.lineWidth = 2; ctx.stroke();
-                                                                                                                                                                                                                                                  }
+const select = document.getElementById('charSelect');
+CREW.forEach((p, i) => {
+  const opt = document.createElement('option');
+  opt.value = i;
+  opt.textContent = p.id + (p.vehicle ? ` (${p.vehicle})` : '');
+  select.appendChild(opt);
+});
+select.addEventListener('change', () => {
+  activeIdx = +select.value;
+  riding = false;
+  updateRideHud();
+});
 
-                                                                                                                                                                                                                                                    const r = p.body ? 17 : 14;
-                                                                                                                                                                                                                                                      ctx.beginPath();
-                                                                                                                                                                                                                                                        ctx.arc(p.x, p.y, r, 0, Math.PI*2);
-                                                                                                                                                                                                                                                          ctx.fillStyle = p.top;
-                                                                                                                                                                                                                                                            ctx.fill();
-                                                                                                                                                                                                                                                              if(p.shine){ ctx.strokeStyle='#93c5fd'; ctx.lineWidth=2; ctx.stroke(); }
-                                                                                                                                                                                                                                                                if(isActive){ ctx.strokeStyle='#facc15'; ctx.lineWidth=3; ctx.stroke(); }
+function updateRideHud() {
+  const p = CREW[activeIdx];
+  document.getElementById('rideInfo').textContent =
+    riding && p.vehicle ? `A bordo: ${p.vehicle}` :
+    (p.vehicle ? `Vicino a: ${p.vehicle} (R)` : 'A piedi');
+}
+function toggleRide() {
+  const p = CREW[activeIdx];
+  if (!p.vehicle) return;
+  riding = !riding;
+  updateRideHud();
+}
+function triggerEmote(type) {
+  CREW[activeIdx].emote = { type, until: performance.now() + 1400 };
+}
+document.getElementById('btnWave').onclick = () => triggerEmote('wave');
+document.getElementById('btnNod').onclick = () => triggerEmote('nod');
+document.getElementById('btnFlex').onclick = () => triggerEmote('flex');
+document.getElementById('btnRide').onclick = toggleRide;
 
-                                                                                                                                                                                                                                                                  if(p.hat){
-                                                                                                                                                                                                                                                                      ctx.beginPath(); ctx.arc(p.x,p.y-2,r*0.55,0,Math.PI*2);
-                                                                                                                                                                                                                                                                          ctx.fillStyle=p.hat; ctx.fill();
-                                                                                                                                                                                                                                                                            }
-                                                                                                                                                                                                                                                                              if(p.jbl){
-                                                                                                                                                                                                                                                                                  ctx.fillStyle='#09090b'; ctx.fillRect(p.x+r-2,p.y-6,10,12);
-                                                                                                                                                                                                                                                                                    }
+// Touch Joystick
+const joy = document.getElementById('joy'), knob = document.getElementById('knob');
+let joyVec = { x: 0, y: 0 }, joyId = null;
+joy.addEventListener('pointerdown', e => { joyId = e.pointerId; moveJoy(e); });
+addEventListener('pointermove', e => { if (e.pointerId === joyId) moveJoy(e); });
+addEventListener('pointerup', e => {
+  if (e.pointerId === joyId) {
+    joyId = null; joyVec = { x: 0, y: 0 };
+    knob.style.left = '38px'; knob.style.top = '38px';
+  }
+});
+function moveJoy(e) {
+  const r = joy.getBoundingClientRect();
+  const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+  let dx = e.clientX - cx, dy = e.clientY - cy;
+  const max = 38, d = Math.hypot(dx, dy) || 1;
+  if (d > max) { dx = dx / d * max; dy = dy / d * max; }
+  knob.style.left = (38 + dx) + 'px';
+  knob.style.top = (38 + dy) + 'px';
+  joyVec.x = dx / max; joyVec.y = dy / max;
+}
 
-                                                                                                                                                                                                                                                                                      ctx.fillStyle='#fff'; ctx.font='700 13px system-ui'; ctx.textAlign='center';
-                                                                                                                                                                                                                                                                                        ctx.fillText(p.id, p.x, p.y - r - 10);
+function drawPOIs() {
+  for (const poi of POIS) {
+    const pt = map.latLngToContainerPoint([poi.lat, poi.lng]);
+    if (pt.x < -100 || pt.y < -60 || pt.x > canvas.width + 100 || pt.y > canvas.height + 60) continue;
+    ctx.beginPath();
+    ctx.arc(pt.x, pt.y, 8, 0, Math.PI * 2);
+    ctx.fillStyle = '#facc15';
+    ctx.fill();
+    ctx.strokeStyle = '#111';
+    ctx.lineWidth = 2;
+    ctx.stroke();
 
-                                                                                                                                                                                                                                                                                          if(p.emote && now < p.emote.until){
-                                                                                                                                                                                                                                                                                              const icon = p.emote.type==='wave'?'👋':p.emote.type==='nod'?'🫡':'💪';
-                                                                                                                                                                                                                                                                                                  ctx.font='24px system-ui';
-                                                                                                                                                                                                                                                                                                      ctx.fillText(icon, p.x, p.y - r - 30);
-                                                                                                                                                                                                                                                                                                        }
-                                                                                                                                                                                                                                                                                                        }
+    ctx.font = '700 12px system-ui';
+    const w = ctx.measureText(poi.name).width + 14;
+    ctx.fillStyle = 'rgba(15,17,22,0.82)';
+    ctx.beginPath();
+    ctx.roundRect(pt.x - w / 2, pt.y - 30, w, 20, 6);
+    ctx.fill();
+    ctx.fillStyle = '#fff';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(poi.name, pt.x, pt.y - 20);
+  }
+}
 
-                                                                                                                                                                                                                                                                                                        let last = performance.now();
-                                                                                                                                                                                                                                                                                                        function loop(now){
-                                                                                                                                                                                                                                                                                                          const dt = Math.min(0.05,(now-last)/1000); last = now;
-                                                                                                                                                                                                                                                                                                            const p = CREW[activeIdx];
-                                                                                                                                                                                                                                                                                                              let ix = joyVec.x + (keys['d']||keys['arrowright']?1:0) - (keys['a']||keys['arrowleft']?1:0);
-                                                                                                                                                                                                                                                                                                                let iy = joyVec.y + (keys['s']||keys['arrowdown']?1:0) - (keys['w']||keys['arrowup']?1:0);
-                                                                                                                                                                                                                                                                                                                  const mag = Math.hypot(ix,iy);
-                                                                                                                                                                                                                                                                                                                    if(mag>1){ ix/=mag; iy/=mag; }
+function drawChar(p, isActive, now) {
+  const pt = map.latLngToContainerPoint([p.lat, p.lng]);
+  if (pt.x < -80 || pt.y < -80 || pt.x > canvas.width + 80 || pt.y > canvas.height + 80) return;
 
-                                                                                                                                                                                                                                                                                                                      const speed = riding ? 320 : 165;
-                                                                                                                                                                                                                                                                                                                        p.x = Math.max(40, Math.min(WORLD.w-40, p.x + ix*speed*dt));
-                                                                                                                                                                                                                                                                                                                          p.y = Math.max(40, Math.min(WORLD.h-40, p.y + iy*speed*dt));
+  ctx.save();
+  ctx.translate(pt.x, pt.y);
 
-                                                                                                                                                                                                                                                                                                                            let nearest = POIS[0], best = Infinity;
-                                                                                                                                                                                                                                                                                                                              for(const poi of POIS){
-                                                                                                                                                                                                                                                                                                                                  const d = Math.hypot(p.x-poi.x, p.y-poi.y);
-                                                                                                                                                                                                                                                                                                                                      if(d<best){ best=d; nearest=poi; }
-                                                                                                                                                                                                                                                                                                                                        }
-                                                                                                                                                                                                                                                                                                                                          document.getElementById('loc').textContent = nearest.name;
+  // Ombra a terra
+  ctx.beginPath();
+  ctx.ellipse(0, 8, p.isCar ? 24 : 15, p.isCar ? 10 : 7, 0, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(0,0,0,0.35)';
+  ctx.fill();
 
-                                                                                                                                                                                                                                                                                                                                            ctx.clearRect(0,0,canvas.width,canvas.height);
-                                                                                                                                                                                                                                                                                                                                              ctx.save();
-                                                                                                                                                                                                                                                                                                                                                ctx.translate(canvas.width/2 - p.x, canvas.height/2 - p.y);
-                                                                                                                                                                                                                                                                                                                                                  drawWorld();
-                                                                                                                                                                                                                                                                                                                                                    CREW.forEach((c,i)=>drawChar(c, i===activeIdx, now));
-                                                                                                                                                                                                                                                                                                                                                      ctx.restore();
-                                                                                                                                                                                                                                                                                                                                                        requestAnimationFrame(loop);
-                                                                                                                                                                                                                                                                                                                                                        }
-                                                                                                                                                                                                                                                                                                                                                        requestAnimationFrame(loop);
-                                                                                                                                                                                                                                                                                                                                                        updateRideHud();
-                                                                                                                                                                                                                                                                                                                                                        </script>
-                                                                                                                                                                                                                                                                                                                                                        </body>
-                                                                                                                                                                                                                                                                                                                                                        </html>
+  if (p.vehicle) {
+    ctx.save();
+    ctx.rotate(p.ang || 0);
+    const w = p.isCar ? 48 : 30;
+    const h = p.isCar ? 26 : 16;
+    ctx.fillStyle = p.carColor;
+    ctx.beginPath();
+    ctx.roundRect(-w / 2, -h / 2, w, h, 7);
+    ctx.fill();
+    ctx.strokeStyle = '#111';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    // Parabrezza / vetro
+    ctx.fillStyle = 'rgba(15,23,42,0.75)';
+    ctx.fillRect(p.isCar ? 2 : 3, -h / 2 + 4, p.isCar ? 11 : 6, h - 8);
+    ctx.restore();
+  }
+
+  // Omino (solo se non stai guidando tu, o sempre visibile sui motorini/a piedi)
+  if (!isActive || !riding || !p.isCar) {
+    const r = p.body ? 15 : 12;
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.fillStyle = p.top;
+    ctx.fill();
+    ctx.lineWidth = isActive ? 3 : 2;
+    ctx.strokeStyle = isActive ? '#facc15' : '#111';
+    ctx.stroke();
+
+    if (p.hat) {
+      ctx.beginPath();
+      ctx.arc(0, -2, r * 0.58, 0, Math.PI * 2);
+      ctx.fillStyle = p.hat;
+      ctx.fill();
+    }
+    if (p.jbl) {
+      ctx.fillStyle = '#09090b';
+      ctx.fillRect(r - 1, -6, 10, 13);
+      ctx.fillStyle = '#f97316';
+      ctx.fillRect(r + 1, -3, 6, 3);
+    }
+  }
+
+  // Nome sopra
+  ctx.font = '800 12px system-ui';
+  const tw = ctx.measureText(p.id).width + 10;
+  ctx.fillStyle = isActive ? 'rgba(250,204,21,0.92)' : 'rgba(15,17,22,0.82)';
+  ctx.beginPath();
+  ctx.roundRect(-tw / 2, -36, tw, 18, 6);
+  ctx.fill();
+  ctx.fillStyle = isActive ? '#111' : '#fff';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(p.id, 0, -27);
+
+  if (p.emote && now < p.emote.until) {
+    const icon = p.emote.type === 'wave' ? '👋' : p.emote.type === 'nod' ? '🫡' : '💪';
+    ctx.font = '24px system-ui';
+    ctx.fillText(icon, 0, -52);
+  }
+  ctx.restore();
+}
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+
+  const p = CREW[activeIdx];
+  let ix = joyVec.x + (keys['d'] || keys['arrowright'] ? 1 : 0) - (keys['a'] || keys['arrowleft'] ? 1 : 0);
+  let iy = joyVec.y + (keys['s'] || keys['arrowdown'] ? 1 : 0) - (keys['w'] || keys['arrowup'] ? 1 : 0);
+  const mag = Math.hypot(ix, iy);
+  if (mag > 1) { ix /= mag; iy /= mag; }
+
+  if (mag > 0.05) {
+    p.ang = Math.atan2(iy, ix);
+    const speedDeg = riding ? 0.00048 : 0.00022;
+    p.lng += ix * speedDeg * dt * 1.4;
+    p.lat -= iy * speedDeg * dt;
+    if (riding && Math.random() < 0.35) {
+      skidMarks.push({ lat: p.lat, lng: p.lng, life: 1 });
+      if (skidMarks.length > 90) skidMarks.shift();
+    }
+  }
+
+  map.setView([p.lat, p.lng], map.getZoom(), { animate: false });
+
+  // Aggiorna nome POI più vicino
+  let nearest = POIS[0], best = Infinity;
+  for (const poi of POIS) {
+    const d = Math.hypot(p.lat - poi.lat, p.lng - poi.lng);
+    if (d < best) { best = d; nearest = poi; }
+  }
+  document.getElementById('loc').textContent = nearest.name;
+
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  // Scie drift
+  for (let i = skidMarks.length - 1; i >= 0; i--) {
+    const s = skidMarks[i];
+    s.life -= dt * 0.25;
+    if (s.life <= 0) { skidMarks.splice(i, 1); continue; }
+    const pt = map.latLngToContainerPoint([s.lat, s.lng]);
+    ctx.fillStyle = `rgba(20,20,20,${s.life * 0.45})`;
+    ctx.beginPath();
+    ctx.arc(pt.x, pt.y, 4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  drawPOIs();
+  CREW.forEach((c, i) => { if (i !== activeIdx) drawChar(c, false, now); });
+  drawChar(p, true, now);
+
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+updateRideHud();
+</script>
+</body>
+</html>
                                                                                                                                                                                                                                                                                                                                                         
