@@ -1,9 +1,9 @@
-<!DOCTYPE html>
+html_code = '''<!DOCTYPE html>
 <html lang="it">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
-<title>Morsasco Hangout — Index Completo</title>
+<title>Morsasco Hangout</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <style>
@@ -13,7 +13,7 @@
   #game{position:fixed;inset:0;width:100vw;height:100vh;z-index:2;pointer-events:none}
   .leaflet-control-attribution,.leaflet-control-zoom{display:none!important}
   #hud{position:fixed;inset:0;z-index:3;pointer-events:none}
-  .bar{position:fixed;top:10px;left:10px;display:flex;gap:8px;align-items:center;pointer-events:auto;flex-wrap:wrap;max-width:92vw}
+  .bar{position:fixed;top:10px;left:10px;display:flex;gap:8px;align-items:center;pointer-events:auto;flex-wrap:wrap;max-width:94vw}
   .pill{background:rgba(15,17,22,.88);color:#fff;border:1px solid rgba(255,255,255,.18);border-radius:999px;padding:7px 12px;font-size:12px;font-weight:700;backdrop-filter:blur(6px)}
   button.pill,select.pill{cursor:pointer}
   button.pill:active{transform:scale(.96);background:rgba(40,44,54,.95)}
@@ -22,6 +22,8 @@
   #actions{position:fixed;right:20px;bottom:20px;display:grid;grid-template-columns:repeat(2,78px);gap:10px;pointer-events:auto}
   .btn{height:58px;border-radius:16px;border:1px solid rgba(255,255,255,.24);background:rgba(15,17,22,.88);color:#fff;font-weight:800;font-size:12px;cursor:pointer;box-shadow:0 4px 12px rgba(0,0,0,.35)}
   .btn:active{transform:scale(.95);background:rgba(255,255,255,.22)}
+  #toast{position:fixed;left:50%;bottom:164px;transform:translateX(-50%);background:rgba(15,17,22,.92);color:#facc15;border:1px solid rgba(250,204,21,.35);padding:7px 14px;border-radius:999px;font-size:12px;font-weight:800;opacity:0;transition:opacity .2s;pointer-events:none;white-space:nowrap}
+  #toast.show{opacity:1}
   #hint{position:fixed;top:10px;right:12px;background:rgba(15,17,22,.78);color:#ddd;padding:6px 10px;border-radius:10px;font-size:11px;border:1px solid rgba(255,255,255,.14)}
   @media(max-width:700px){#hint{display:none}}
 </style>
@@ -32,13 +34,16 @@
 
 <div id="hud">
   <div class="bar">
-    <div class="pill" id="loc">Castello di Morsasco</div>
+    <div class="pill" id="loc">Morsasco</div>
     <select class="pill" id="charSelect"></select>
     <div class="pill" id="rideInfo">A piedi · 0 km/h</div>
     <button class="pill" id="mapToggle">🛰️ Satellite</button>
-    <button class="pill" id="colToggle">🚧 Carico export.geojson...</button>
+    <button class="pill" id="colToggle">🚧 Collisioni</button>
+    <button class="pill" id="pinBtn">📍 Pin</button>
+    <button class="pill" id="undoPinBtn">↩️ Annulla</button>
   </div>
   <div id="hint">WASD / Joystick · E Saluta · Q Cenno · F Flex · R Mezzo</div>
+  <div id="toast"></div>
   <div id="joy"><div id="knob"></div></div>
   <div id="actions">
     <button class="btn" id="btnWave">👋 Saluta</button>
@@ -74,16 +79,52 @@ document.getElementById('mapToggle').onclick = () => {
   else { map.removeLayer(satLayer); streetLayer.addTo(map); document.getElementById('mapToggle').textContent = '🗺️ Strade'; }
 };
 
+const toastEl = document.getElementById('toast');
+let toastTimer = null;
+function showToast(msg) {
+  toastEl.textContent = msg;
+  toastEl.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2200);
+}
+
 let buildings = [];
 let roadsGeo = [];
+let osmPois = [];
+let customPois = JSON.parse(localStorage.getItem('morsasco_pois') || '[]');
 let collisionsOn = true;
 const colBtn = document.getElementById('colToggle');
 colBtn.onclick = () => {
   collisionsOn = !collisionsOn;
-  colBtn.textContent = collisionsOn ? `🚧 Collisioni ON (${buildings.length})` : '👻 Ghost ON';
+  colBtn.textContent = collisionsOn ? `🚧 Collisioni (${buildings.length})` : '👻 Ghost';
 };
 
-async function loadBuildings() {
+function getAllPois() {
+  return [...customPois, ...osmPois];
+}
+
+function syncPoisFromGeojson(feats) {
+  const seen = new Set();
+  osmPois = (feats || [])
+    .filter(f => f.properties && f.properties.name && f.geometry)
+    .map(f => {
+      let c = null;
+      if (f.geometry.type === 'Point') c = f.geometry.coordinates;
+      else if (f.geometry.type === 'Polygon') c = f.geometry.coordinates?.[0]?.[0];
+      else if (f.geometry.type === 'MultiPolygon') c = f.geometry.coordinates?.[0]?.[0]?.[0];
+      else if (f.geometry.type === 'LineString') c = f.geometry.coordinates?.[Math.floor(f.geometry.coordinates.length / 2)];
+      if (!c) return null;
+      const name = String(f.properties.name).trim();
+      const key = `${name}_${c[1].toFixed(4)}_${c[0].toFixed(4)}`;
+      if (seen.has(key)) return null;
+      seen.add(key);
+      return { name, lat: c[1], lng: c[0], fromOsm: true };
+    })
+    .filter(Boolean)
+    .slice(0, 30);
+}
+
+async function loadMapData() {
   try {
     const res = await fetch('./export.geojson');
     if (!res.ok) throw new Error('HTTP');
@@ -93,12 +134,8 @@ async function loadBuildings() {
     buildings = feats
       .filter(f => f.geometry && f.properties && f.properties.building)
       .flatMap(f => {
-        if (f.geometry.type === 'Polygon') {
-          return [f.geometry.coordinates[0].map(pt => ({ lat: pt[1], lng: pt[0] }))];
-        }
-        if (f.geometry.type === 'MultiPolygon') {
-          return f.geometry.coordinates.map(poly => poly[0].map(pt => ({ lat: pt[1], lng: pt[0] })));
-        }
+        if (f.geometry.type === 'Polygon') return [f.geometry.coordinates[0].map(pt => ({ lat: pt[1], lng: pt[0] }))];
+        if (f.geometry.type === 'MultiPolygon') return f.geometry.coordinates.map(poly => poly[0].map(pt => ({ lat: pt[1], lng: pt[0] })));
         return [];
       });
 
@@ -109,23 +146,39 @@ async function loadBuildings() {
         return f.geometry.coordinates.map(line => line.map(pt => ({ lat: pt[1], lng: pt[0] })));
       });
 
-    colBtn.textContent = buildings.length
-      ? `🚧 Collisioni ON (${buildings.length})`
-      : '⚠️ Zero edifici nel GeoJSON';
+    syncPoisFromGeojson(feats);
+    colBtn.textContent = `🚧 Collisioni (${buildings.length})`;
   } catch (e) {
-    // Fallback Overpass se export.geojson non è ancora presente
     try {
-      const q = `[out:json][timeout:12];(way["building"](44.6625,8.5495,44.6695,8.5585););out geom;`;
+      const q = `[out:json][timeout:12];(way["building"](44.6625,8.5495,44.6695,8.5585);node["name"](44.6625,8.5495,44.6695,8.5585););out geom;`;
       const r = await fetch('https://overpass-api.de/api/interpreter', { method: 'POST', body: 'data=' + encodeURIComponent(q) });
       const d = await r.json();
-      buildings = (d.elements || []).filter(el => el.geometry && el.geometry.length >= 3).map(el => el.geometry.map(pt => ({ lat: pt.lat, lng: pt.lon })));
-      colBtn.textContent = `🚧 Overpass ON (${buildings.length})`;
+      const els = d.elements || [];
+      buildings = els.filter(el => el.geometry && el.geometry.length >= 3).map(el => el.geometry.map(pt => ({ lat: pt.lat, lng: pt.lon })));
+      osmPois = els.filter(el => el.type === 'node' && el.tags && el.tags.name).slice(0, 25).map(el => ({ name: el.tags.name, lat: el.lat, lng: el.lon, fromOsm: true }));
+      colBtn.textContent = `🚧 Collisioni (${buildings.length})`;
     } catch (_) {
-      colBtn.textContent = '⚠️ export.geojson non trovato';
+      colBtn.textContent = '⚠️ Offline';
     }
   }
 }
-loadBuildings();
+loadMapData();
+
+document.getElementById('pinBtn').onclick = () => {
+  const p = CREW[activeIdx];
+  const name = (prompt('Nome del punto (es. Morsy Bar, Castello, Campetto):') || '').trim();
+  if (!name) return;
+  customPois.push({ name, lat: p.lat, lng: p.lng, custom: true });
+  localStorage.setItem('morsasco_pois', JSON.stringify(customPois));
+  showToast(`Salvato: ${name}`);
+};
+
+document.getElementById('undoPinBtn').onclick = () => {
+  if (!customPois.length) return showToast('Nessun pin da annullare');
+  const removed = customPois.pop();
+  localStorage.setItem('morsasco_pois', JSON.stringify(customPois));
+  showToast(`Rimosso: ${removed.name}`);
+};
 
 function pointInPoly(lat, lng, poly) {
   let inside = false;
@@ -146,14 +199,6 @@ function isBlocked(lat, lng) {
   return false;
 }
 
-const POIS = [
-  { name: 'Castello di Morsasco', lat: 44.6664, lng: 8.5539 },
-  { name: 'Via Giacomo Matteotti', lat: 44.6656, lng: 8.5533 },
-  { name: 'Morsy Bar', lat: 44.6652, lng: 8.5529 },
-  { name: 'Pieve di San Nazario', lat: 44.6668, lng: 8.5554 },
-  { name: 'Belvedere / Campetto', lat: 44.6645, lng: 8.5546 }
-];
-
 const SPEED_WALK = 2.4;
 const SPEED_SCOOTER = 11.5;
 const SPEED_CAR = 14.0;
@@ -168,7 +213,7 @@ const CREW = [
   { id:'Etto', top:'#f8fafc', vehicle:'Seat Ibiza', carColor:'#94a3b8', isCar:true, lat:44.66670, lng:8.55510, ang:0 },
   { id:'Enri', top:'#22252a', vehicle:'VW Polo', carColor:'#38bdf8', isCar:true, lat:44.66580, lng:8.55350, ang:0 },
   { id:'Die', top:'#1f2329', vehicle:'Panda Arancione', carColor:'#f97316', isCar:true, lat:44.66495, lng:8.55420, ang:0 },
-  { id:'Gio', top:'#111827', carColor:'#dc2626', isCar:true, lat:44.66510, lng:8.55460, ang:0 },
+  { id:'Gio', top:'#111827', carColor:'#dc2626', vehicle:'Alfa Mito', isCar:true, lat:44.66510, lng:8.55460, ang:0 },
   { id:'Pimpo', top:'#374151', jbl:true, vehicle:null, lat:44.66620, lng:8.55378, ang:0 }
 ];
 
@@ -243,7 +288,7 @@ function metersToLatLng(metersEast, metersNorth, lat) {
 function drawRoadsOverlay() {
   if (!roadsGeo.length) return;
   ctx.save();
-  ctx.strokeStyle = 'rgba(250, 204, 21, 0.25)';
+  ctx.strokeStyle = 'rgba(250, 204, 21, 0.22)';
   ctx.lineWidth = 3;
   for (const line of roadsGeo) {
     ctx.beginPath();
@@ -258,17 +303,19 @@ function drawRoadsOverlay() {
 }
 
 function drawPOIs() {
-  for (const poi of POIS) {
+  const pois = getAllPois();
+  for (const poi of pois) {
     const pt = map.latLngToContainerPoint([poi.lat, poi.lng]);
-    if (pt.x < -100 || pt.y < -60 || pt.x > canvas.width + 100 || pt.y > canvas.height + 60) continue;
-    ctx.beginPath(); ctx.arc(pt.x, pt.y, 8, 0, Math.PI * 2);
-    ctx.fillStyle = '#facc15'; ctx.fill(); ctx.strokeStyle = '#111'; ctx.lineWidth = 2; ctx.stroke();
-    ctx.font = '700 12px system-ui';
-    const w = ctx.measureText(poi.name).width + 14;
+    if (pt.x < -120 || pt.y < -60 || pt.x > canvas.width + 120 || pt.y > canvas.height + 60) continue;
+    ctx.beginPath(); ctx.arc(pt.x, pt.y, poi.custom ? 8 : 6, 0, Math.PI * 2);
+    ctx.fillStyle = poi.custom ? '#38bdf8' : '#facc15';
+    ctx.fill(); ctx.strokeStyle = '#111'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.font = '700 11px system-ui';
+    const w = ctx.measureText(poi.name).width + 12;
     ctx.fillStyle = 'rgba(15,17,22,0.82)';
-    ctx.beginPath(); ctx.roundRect(pt.x - w / 2, pt.y - 30, w, 20, 6); ctx.fill();
+    ctx.beginPath(); ctx.roundRect(pt.x - w / 2, pt.y - 28, w, 18, 6); ctx.fill();
     ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText(poi.name, pt.x, pt.y - 20);
+    ctx.fillText(poi.name, pt.x, pt.y - 19);
   }
 }
 
@@ -349,12 +396,17 @@ function loop(now) {
 
   map.setView([p.lat, p.lng], map.getZoom(), { animate: false });
 
-  let nearest = POIS[0], best = Infinity;
-  for (const poi of POIS) {
-    const d = map.distance([p.lat, p.lng], [poi.lat, poi.lng]);
-    if (d < best) { best = d; nearest = poi; }
+  const pois = getAllPois();
+  if (pois.length) {
+    let nearest = pois[0], best = Infinity;
+    for (const poi of pois) {
+      const d = map.distance([p.lat, p.lng], [poi.lat, poi.lng]);
+      if (d < best) { best = d; nearest = poi; }
+    }
+    document.getElementById('loc').textContent = `${nearest.name} (${Math.round(best)}m)`;
+  } else {
+    document.getElementById('loc').textContent = 'Morsasco';
   }
-  document.getElementById('loc').textContent = `${nearest.name} (${Math.round(best)}m)`;
   updateRideHud();
 
   ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -379,3 +431,10 @@ requestAnimationFrame(loop);
 </script>
 </body>
 </html>
+'''
+
+with open('index.html', 'w', encoding='utf-8') as f:
+    f.write(html_code)
+
+print("Saved index.html, bytes:", len(html_code))
+
