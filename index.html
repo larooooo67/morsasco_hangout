@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
-<title>Morsasco Hangout — Real Map</title>
+<title>Morsasco Hangout — Real Scale</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <style>
@@ -13,7 +13,7 @@
   #game{position:fixed;inset:0;width:100vw;height:100vh;z-index:2;pointer-events:none}
   .leaflet-control-attribution,.leaflet-control-zoom{display:none!important}
   #hud{position:fixed;inset:0;z-index:3;pointer-events:none}
-  .bar{position:fixed;top:10px;left:10px;display:flex;gap:8px;align-items:center;pointer-events:auto;flex-wrap:wrap;max-width:85vw}
+  .bar{position:fixed;top:10px;left:10px;display:flex;gap:8px;align-items:center;pointer-events:auto;flex-wrap:wrap;max-width:88vw}
   .pill{background:rgba(15,17,22,.88);color:#fff;border:1px solid rgba(255,255,255,.18);border-radius:999px;padding:7px 12px;font-size:12px;font-weight:700;backdrop-filter:blur(6px)}
   button.pill,select.pill{cursor:pointer}
   button.pill:active{transform:scale(.96);background:rgba(40,44,54,.95)}
@@ -34,7 +34,7 @@
   <div class="bar">
     <div class="pill" id="loc">Castello di Morsasco</div>
     <select class="pill" id="charSelect"></select>
-    <div class="pill" id="rideInfo">A piedi</div>
+    <div class="pill" id="rideInfo">A piedi · 0 km/h</div>
     <button class="pill" id="mapToggle">🛰️ Satellite</button>
   </div>
   <div id="hint">WASD / Joystick · E Saluta · Q Cenno · F Flex · R Mezzo</div>
@@ -48,7 +48,6 @@
 </div>
 
 <script>
-// Centro reale di Morsasco (AL) - Castello Pallavicino
 const CENTER = { lat: 44.6664, lng: 8.5539 };
 
 const map = L.map('map', {
@@ -94,18 +93,23 @@ const POIS = [
   { name: 'Belvedere / Campetto', lat: 44.6645, lng: 8.5546 }
 ];
 
+// Velocità in m/s (scalate leggermente per restare divertenti ma realistiche)
+const SPEED_WALK = 2.4;      // ~8.6 km/h (passo svelto)
+const SPEED_SCOOTER = 11.5;  // ~41 km/h (SH / Liberty in paese)
+const SPEED_CAR = 14.0;      // ~50 km/h (limite urbano)
+
 const CREW = [
-  { id:'Laro', hat:'#9aa0a6', top:'#1b1d21', fur:'#d1d5db', body:1.22, vehicle:null, lat:44.66642, lng:8.55385, ang:0 },
-  { id:'Sam', hat:'#f3f4f6', top:'#5c3a21', glasses:'clear', vehicle:null, lat:44.66646, lng:8.55398, ang:0 },
-  { id:'Matte', hair:'long_band', top:'#1e2024', vehicle:null, lat:44.66635, lng:8.55405, ang:0 },
+  { id:'Laro', hat:'#9aa0a6', top:'#1b1d21', body:1.22, vehicle:null, lat:44.66642, lng:8.55385, ang:0 },
+  { id:'Sam', hat:'#f3f4f6', top:'#5c3a21', vehicle:null, lat:44.66646, lng:8.55398, ang:0 },
+  { id:'Matte', top:'#1e2024', vehicle:null, lat:44.66635, lng:8.55405, ang:0 },
   { id:'Dario', top:'#4b6584', vehicle:'SH', carColor:'#e5e7eb', isCar:false, lat:44.66628, lng:8.55372, ang:0 },
-  { id:'Edo', mask:'#111', top:'#18181b', vehicle:null, lat:44.66648, lng:8.55412, ang:0 },
-  { id:'Gianu', gloves:'#111', top:'#141518', vehicle:'Liberty 50', carColor:'#cbd5e1', isCar:false, lat:44.66552, lng:8.55320, ang:0 },
+  { id:'Edo', top:'#18181b', vehicle:null, lat:44.66648, lng:8.55412, ang:0 },
+  { id:'Gianu', top:'#141518', vehicle:'Liberty 50', carColor:'#cbd5e1', isCar:false, lat:44.66552, lng:8.55320, ang:0 },
   { id:'Etto', top:'#f8fafc', vehicle:'Seat Ibiza', carColor:'#94a3b8', isCar:true, lat:44.66670, lng:8.55510, ang:0 },
-  { id:'Enri', glasses:'#111', top:'#22252a', vehicle:'VW Polo', carColor:'#38bdf8', isCar:true, lat:44.66580, lng:8.55350, ang:0 },
-  { id:'Die', glasses:'#111', top:'#1f2329', vehicle:'Panda Arancione', carColor:'#f97316', isCar:true, lat:44.66495, lng:8.55420, ang:0 },
-  { id:'Gio', hoodUp:true, top:'#111827', shine:true, vehicle:'Alfa Mito', carColor:'#dc2626', isCar:true, lat:44.66510, lng:8.55460, ang:0 },
-  { id:'Pimpo', gloves:'#111', top:'#374151', jbl:true, vehicle:null, lat:44.66630, lng:8.55392, ang:0 }
+  { id:'Enri', top:'#22252a', vehicle:'VW Polo', carColor:'#38bdf8', isCar:true, lat:44.66580, lng:8.55350, ang:0 },
+  { id:'Die', top:'#1f2329', vehicle:'Panda Arancione', carColor:'#f97316', isCar:true, lat:44.66495, lng:8.55420, ang:0 },
+  { id:'Gio', top:'#111827', carColor:'#dc2626', isCar:true, lat:44.66510, lng:8.55460, ang:0 },
+  { id:'Pimpo', top:'#374151', jbl:true, vehicle:null, lat:44.66630, lng:8.55392, ang:0 }
 ];
 
 const canvas = document.getElementById('game');
@@ -115,6 +119,7 @@ addEventListener('resize', resize); resize();
 
 let activeIdx = 0;
 let riding = false;
+let currentSpeedMs = 0;
 const skidMarks = [];
 const keys = {};
 
@@ -143,9 +148,9 @@ select.addEventListener('change', () => {
 
 function updateRideHud() {
   const p = CREW[activeIdx];
-  document.getElementById('rideInfo').textContent =
-    riding && p.vehicle ? `A bordo: ${p.vehicle}` :
-    (p.vehicle ? `Vicino a: ${p.vehicle} (R)` : 'A piedi');
+  const kmh = Math.round(currentSpeedMs * 3.6);
+  const label = riding && p.vehicle ? p.vehicle : 'A piedi';
+  document.getElementById('rideInfo').textContent = `${label} · ${kmh} km/h`;
 }
 function toggleRide() {
   const p = CREW[activeIdx];
@@ -161,7 +166,6 @@ document.getElementById('btnNod').onclick = () => triggerEmote('nod');
 document.getElementById('btnFlex').onclick = () => triggerEmote('flex');
 document.getElementById('btnRide').onclick = toggleRide;
 
-// Touch Joystick
 const joy = document.getElementById('joy'), knob = document.getElementById('knob');
 let joyVec = { x: 0, y: 0 }, joyId = null;
 joy.addEventListener('pointerdown', e => { joyId = e.pointerId; moveJoy(e); });
@@ -181,6 +185,12 @@ function moveJoy(e) {
   knob.style.left = (38 + dx) + 'px';
   knob.style.top = (38 + dy) + 'px';
   joyVec.x = dx / max; joyVec.y = dy / max;
+}
+
+function metersToLatLng(metersEast, metersNorth, lat) {
+  const dLat = metersNorth / 111320;
+  const dLng = metersEast / (111320 * Math.cos(lat * Math.PI / 180));
+  return { dLat, dLng };
 }
 
 function drawPOIs() {
@@ -215,7 +225,6 @@ function drawChar(p, isActive, now) {
   ctx.save();
   ctx.translate(pt.x, pt.y);
 
-  // Ombra a terra
   ctx.beginPath();
   ctx.ellipse(0, 8, p.isCar ? 24 : 15, p.isCar ? 10 : 7, 0, 0, Math.PI * 2);
   ctx.fillStyle = 'rgba(0,0,0,0.35)';
@@ -233,13 +242,11 @@ function drawChar(p, isActive, now) {
     ctx.strokeStyle = '#111';
     ctx.lineWidth = 2;
     ctx.stroke();
-    // Parabrezza / vetro
     ctx.fillStyle = 'rgba(15,23,42,0.75)';
     ctx.fillRect(p.isCar ? 2 : 3, -h / 2 + 4, p.isCar ? 11 : 6, h - 8);
     ctx.restore();
   }
 
-  // Omino (solo se non stai guidando tu, o sempre visibile sui motorini/a piedi)
   if (!isActive || !riding || !p.isCar) {
     const r = p.body ? 15 : 12;
     ctx.beginPath();
@@ -264,7 +271,6 @@ function drawChar(p, isActive, now) {
     }
   }
 
-  // Nome sopra
   ctx.font = '800 12px system-ui';
   const tw = ctx.measureText(p.id).width + 10;
   ctx.fillStyle = isActive ? 'rgba(250,204,21,0.92)' : 'rgba(15,17,22,0.82)';
@@ -295,12 +301,20 @@ function loop(now) {
   const mag = Math.hypot(ix, iy);
   if (mag > 1) { ix /= mag; iy /= mag; }
 
-  if (mag > 0.05) {
-    p.ang = Math.atan2(iy, ix);
-    const speedDeg = riding ? 0.00048 : 0.00022;
-    p.lng += ix * speedDeg * dt * 1.4;
-    p.lat -= iy * speedDeg * dt;
-    if (riding && Math.random() < 0.35) {
+  const targetSpeed = mag > 0.05
+    ? (riding ? (p.isCar ? SPEED_CAR : SPEED_SCOOTER) : SPEED_WALK) * mag
+    : 0;
+  currentSpeedMs += (targetSpeed - currentSpeedMs) * Math.min(1, dt * 6);
+
+  if (currentSpeedMs > 0.05) {
+    if (mag > 0.05) p.ang = Math.atan2(iy, ix);
+    const metersEast = Math.cos(p.ang) * currentSpeedMs * dt;
+    const metersNorth = -Math.sin(p.ang) * currentSpeedMs * dt;
+    const { dLat, dLng } = metersToLatLng(metersEast, metersNorth, p.lat);
+    p.lat += dLat;
+    p.lng += dLng;
+
+    if (riding && currentSpeedMs > 7 && Math.random() < 0.35) {
       skidMarks.push({ lat: p.lat, lng: p.lng, life: 1 });
       if (skidMarks.length > 90) skidMarks.shift();
     }
@@ -308,17 +322,16 @@ function loop(now) {
 
   map.setView([p.lat, p.lng], map.getZoom(), { animate: false });
 
-  // Aggiorna nome POI più vicino
   let nearest = POIS[0], best = Infinity;
   for (const poi of POIS) {
-    const d = Math.hypot(p.lat - poi.lat, p.lng - poi.lng);
+    const d = map.distance([p.lat, p.lng], [poi.lat, poi.lng]);
     if (d < best) { best = d; nearest = poi; }
   }
-  document.getElementById('loc').textContent = nearest.name;
+  document.getElementById('loc').textContent = `${nearest.name} (${Math.round(best)}m)`;
+  updateRideHud();
 
   ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-  // Scie drift
   for (let i = skidMarks.length - 1; i >= 0; i--) {
     const s = skidMarks[i];
     s.life -= dt * 0.25;
@@ -337,8 +350,6 @@ function loop(now) {
   requestAnimationFrame(loop);
 }
 requestAnimationFrame(loop);
-updateRideHud();
 </script>
 </body>
 </html>
-                                                                                                                                                                                                                                                                                                                                                        
