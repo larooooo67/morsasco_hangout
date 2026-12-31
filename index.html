@@ -104,6 +104,8 @@ colBtn.onclick = () => {
   colBtn.textContent = collisionsOn ? `🚧 Collisioni (${buildings.length})` : '👻 Ghost';
 };
 
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
 const movePinBtn = document.getElementById('movePinBtn');
 movePinBtn.onclick = () => {
   movePinMode = !movePinMode;
@@ -141,13 +143,10 @@ function syncPoisFromGeojson(feats) {
     if (!name) continue;
 
     let c = null;
-    if (f.geometry.type === 'Point') {
-      c = f.geometry.coordinates;
-    } else if (f.geometry.type === 'Polygon') {
-      c = polygonCentroid(f.geometry.coordinates);
-    } else if (f.geometry.type === 'MultiPolygon') {
-      c = polygonCentroid(f.geometry.coordinates?.[0]);
-    } else if (f.geometry.type === 'LineString') {
+    if (f.geometry.type === 'Point') c = f.geometry.coordinates;
+    else if (f.geometry.type === 'Polygon') c = polygonCentroid(f.geometry.coordinates);
+    else if (f.geometry.type === 'MultiPolygon') c = polygonCentroid(f.geometry.coordinates?.[0]);
+    else if (f.geometry.type === 'LineString') {
       const coords = f.geometry.coordinates || [];
       if (coords.length) c = coords[Math.floor(coords.length / 2)];
     }
@@ -159,7 +158,6 @@ function syncPoisFromGeojson(feats) {
     seen.add(key);
     extracted.push({ name, lat, lng, fromOsm: true });
   }
-  // Se l'utente ha spostato/creato un POI custom con lo stesso nome, nasconde il duplicato OSM
   const customNames = new Set(customPois.map(p => p.name.toLowerCase()));
   osmPois = extracted.filter(p => !customNames.has(p.name.toLowerCase())).slice(0, 30);
 }
@@ -226,7 +224,6 @@ document.getElementById('undoPinBtn').onclick = () => {
   showToast(`Rimosso: ${removed.name}`);
 };
 
-// Drag POI direttamente sul canvas quando movePinMode è attivo
 canvas.addEventListener('pointerdown', e => {
   if (!movePinMode) return;
   const rect = canvas.getBoundingClientRect();
@@ -304,8 +301,6 @@ const CREW = [
   { id:'Pimpo', top:'#374151', jbl:true, vehicle:null, lat:44.66620, lng:8.55378, ang:0 }
 ];
 
-const canvas = document.getElementById('game');
-const ctx = canvas.getContext('2d');
 function resize() { canvas.width = innerWidth; canvas.height = innerHeight; map.invalidateSize(); }
 addEventListener('resize', resize); resize();
 
@@ -461,4 +456,10 @@ function loop(now) {
   if (mag > 1) { ix /= mag; iy /= mag; }
 
   const targetSpeed = mag > 0.05
-    ? (riding ? (p.isCar ? SPEED_CAR : SPEED_SCOOTER) : SPEE
+    ? (riding ? (p.isCar ? SPEED_CAR : SPEED_SCOOTER) : SPEED_WALK) * mag
+    : 0;
+  currentSpeedMs += (targetSpeed - currentSpeedMs) * Math.min(1, dt * 6);
+
+  if (currentSpeedMs > 0.05) {
+    if (mag > 0.05) p.ang = Math.atan2(iy, ix);
+    const met
