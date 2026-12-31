@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
-<title>Morsasco Hangout — Real Scale</title>
+<title>Morsasco Hangout — Collisioni Reali</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <style>
@@ -13,7 +13,7 @@
   #game{position:fixed;inset:0;width:100vw;height:100vh;z-index:2;pointer-events:none}
   .leaflet-control-attribution,.leaflet-control-zoom{display:none!important}
   #hud{position:fixed;inset:0;z-index:3;pointer-events:none}
-  .bar{position:fixed;top:10px;left:10px;display:flex;gap:8px;align-items:center;pointer-events:auto;flex-wrap:wrap;max-width:88vw}
+  .bar{position:fixed;top:10px;left:10px;display:flex;gap:8px;align-items:center;pointer-events:auto;flex-wrap:wrap;max-width:90vw}
   .pill{background:rgba(15,17,22,.88);color:#fff;border:1px solid rgba(255,255,255,.18);border-radius:999px;padding:7px 12px;font-size:12px;font-weight:700;backdrop-filter:blur(6px)}
   button.pill,select.pill{cursor:pointer}
   button.pill:active{transform:scale(.96);background:rgba(40,44,54,.95)}
@@ -36,6 +36,7 @@
     <select class="pill" id="charSelect"></select>
     <div class="pill" id="rideInfo">A piedi · 0 km/h</div>
     <button class="pill" id="mapToggle">🛰️ Satellite</button>
+    <button class="pill" id="colToggle">🚧 Carico edifici...</button>
   </div>
   <div id="hint">WASD / Joystick · E Saluta · Q Cenno · F Flex · R Mezzo</div>
   <div id="joy"><div id="knob"></div></div>
@@ -63,27 +64,62 @@ const map = L.map('map', {
   touchZoom: false
 });
 
-const satLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
-  maxZoom: 19
-}).addTo(map);
-
-const streetLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-  maxZoom: 19
-});
+const satLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19 }).addTo(map);
+const streetLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 });
 
 let isSat = true;
 document.getElementById('mapToggle').onclick = () => {
   isSat = !isSat;
-  if (isSat) {
-    map.removeLayer(streetLayer);
-    satLayer.addTo(map);
-    document.getElementById('mapToggle').textContent = '🛰️ Satellite';
-  } else {
-    map.removeLayer(satLayer);
-    streetLayer.addTo(map);
-    document.getElementById('mapToggle').textContent = '🗺️ Strade';
-  }
+  if (isSat) { map.removeLayer(streetLayer); satLayer.addTo(map); document.getElementById('mapToggle').textContent = '🛰️ Satellite'; }
+  else { map.removeLayer(satLayer); streetLayer.addTo(map); document.getElementById('mapToggle').textContent = '🗺️ Strade'; }
 };
+
+// --- COLLISIONI EDIFICI REALI DA OPENSTREETMAP (OVERPASS API) ---
+let buildings = []; // array di poligoni [{lat, lng}, ...]
+let collisionsOn = true;
+const colBtn = document.getElementById('colToggle');
+colBtn.onclick = () => {
+  collisionsOn = !collisionsOn;
+  colBtn.textContent = collisionsOn ? `🚧 Collisioni ON (${buildings.length})` : '👻 Ghost ON';
+};
+
+async function loadBuildings() {
+  const query = `[out:json][timeout:15];(way["building"](44.6625,8.5495,44.6695,8.5585););out geom;`;
+  try {
+    const res = await fetch('https://overpass-api.de/api/interpreter', {
+      method: 'POST',
+      body: 'data=' + encodeURIComponent(query)
+    });
+    const data = await res.json();
+    buildings = (data.elements || [])
+      .filter(el => el.geometry && el.geometry.length >= 3)
+      .map(el => el.geometry.map(pt => ({ lat: pt.lat, lng: pt.lon })));
+    colBtn.textContent = `🚧 Collisioni ON (${buildings.length})`;
+  } catch (e) {
+    colBtn.textContent = '⚠️ Edifici offline';
+  }
+}
+loadBuildings();
+
+// Point-in-polygon (ray casting)
+function pointInPoly(lat, lng, poly) {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const xi = poly[i].lng, yi = poly[i].lat;
+    const xj = poly[j].lng, yj = poly[j].lat;
+    const intersect = ((yi > lat) !== (yj > lat)) && (lng < (xj - xi) * (lat - yi) / (yj - yi + 1e-12) + xi);
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+function isBlocked(lat, lng) {
+  if (!collisionsOn || buildings.length === 0) return false;
+  for (let i = 0; i < buildings.length; i++) {
+    if (pointInPoly(lat, lng, buildings[i])) return true;
+  }
+  return false;
+}
 
 const POIS = [
   { name: 'Castello di Morsasco', lat: 44.6664, lng: 8.5539 },
@@ -93,23 +129,22 @@ const POIS = [
   { name: 'Belvedere / Campetto', lat: 44.6645, lng: 8.5546 }
 ];
 
-// Velocità in m/s (scalate leggermente per restare divertenti ma realistiche)
-const SPEED_WALK = 2.4;      // ~8.6 km/h (passo svelto)
-const SPEED_SCOOTER = 11.5;  // ~41 km/h (SH / Liberty in paese)
-const SPEED_CAR = 14.0;      // ~50 km/h (limite urbano)
+const SPEED_WALK = 2.4;
+const SPEED_SCOOTER = 11.5;
+const SPEED_CAR = 14.0;
 
 const CREW = [
-  { id:'Laro', hat:'#9aa0a6', top:'#1b1d21', body:1.22, vehicle:null, lat:44.66642, lng:8.55385, ang:0 },
-  { id:'Sam', hat:'#f3f4f6', top:'#5c3a21', vehicle:null, lat:44.66646, lng:8.55398, ang:0 },
-  { id:'Matte', top:'#1e2024', vehicle:null, lat:44.66635, lng:8.55405, ang:0 },
-  { id:'Dario', top:'#4b6584', vehicle:'SH', carColor:'#e5e7eb', isCar:false, lat:44.66628, lng:8.55372, ang:0 },
-  { id:'Edo', top:'#18181b', vehicle:null, lat:44.66648, lng:8.55412, ang:0 },
+  { id:'Laro', hat:'#9aa0a6', top:'#1b1d21', body:1.22, vehicle:null, lat:44.66615, lng:8.55375, ang:0 },
+  { id:'Sam', hat:'#f3f4f6', top:'#5c3a21', vehicle:null, lat:44.66612, lng:8.55382, ang:0 },
+  { id:'Matte', top:'#1e2024', vehicle:null, lat:44.66608, lng:8.55370, ang:0 },
+  { id:'Dario', top:'#4b6584', vehicle:'SH', carColor:'#e5e7eb', isCar:false, lat:44.66605, lng:8.55365, ang:0 },
+  { id:'Edo', top:'#18181b', vehicle:null, lat:44.66618, lng:8.55390, ang:0 },
   { id:'Gianu', top:'#141518', vehicle:'Liberty 50', carColor:'#cbd5e1', isCar:false, lat:44.66552, lng:8.55320, ang:0 },
   { id:'Etto', top:'#f8fafc', vehicle:'Seat Ibiza', carColor:'#94a3b8', isCar:true, lat:44.66670, lng:8.55510, ang:0 },
   { id:'Enri', top:'#22252a', vehicle:'VW Polo', carColor:'#38bdf8', isCar:true, lat:44.66580, lng:8.55350, ang:0 },
   { id:'Die', top:'#1f2329', vehicle:'Panda Arancione', carColor:'#f97316', isCar:true, lat:44.66495, lng:8.55420, ang:0 },
-  { id:'Gio', top:'#111827', carColor:'#dc2626', isCar:true, lat:44.66510, lng:8.55460, ang:0 },
-  { id:'Pimpo', top:'#374151', jbl:true, vehicle:null, lat:44.66630, lng:8.55392, ang:0 }
+  { id:'Gio', top:'#111827', carColor:'#dc2626', isCar:true, vehicle:'Alfa Mito', lat:44.66510, lng:8.55460, ang:0 },
+  { id:'Pimpo', top:'#374151', jbl:true, vehicle:null, lat:44.66620, lng:8.55378, ang:0 }
 ];
 
 const canvas = document.getElementById('game');
@@ -140,11 +175,7 @@ CREW.forEach((p, i) => {
   opt.textContent = p.id + (p.vehicle ? ` (${p.vehicle})` : '');
   select.appendChild(opt);
 });
-select.addEventListener('change', () => {
-  activeIdx = +select.value;
-  riding = false;
-  updateRideHud();
-});
+select.addEventListener('change', () => { activeIdx = +select.value; riding = false; updateRideHud(); });
 
 function updateRideHud() {
   const p = CREW[activeIdx];
@@ -152,15 +183,8 @@ function updateRideHud() {
   const label = riding && p.vehicle ? p.vehicle : 'A piedi';
   document.getElementById('rideInfo').textContent = `${label} · ${kmh} km/h`;
 }
-function toggleRide() {
-  const p = CREW[activeIdx];
-  if (!p.vehicle) return;
-  riding = !riding;
-  updateRideHud();
-}
-function triggerEmote(type) {
-  CREW[activeIdx].emote = { type, until: performance.now() + 1400 };
-}
+function toggleRide() { const p = CREW[activeIdx]; if (!p.vehicle) return; riding = !riding; updateRideHud(); }
+function triggerEmote(type) { CREW[activeIdx].emote = { type, until: performance.now() + 1400 }; }
 document.getElementById('btnWave').onclick = () => triggerEmote('wave');
 document.getElementById('btnNod').onclick = () => triggerEmote('nod');
 document.getElementById('btnFlex').onclick = () => triggerEmote('flex');
@@ -171,10 +195,7 @@ let joyVec = { x: 0, y: 0 }, joyId = null;
 joy.addEventListener('pointerdown', e => { joyId = e.pointerId; moveJoy(e); });
 addEventListener('pointermove', e => { if (e.pointerId === joyId) moveJoy(e); });
 addEventListener('pointerup', e => {
-  if (e.pointerId === joyId) {
-    joyId = null; joyVec = { x: 0, y: 0 };
-    knob.style.left = '38px'; knob.style.top = '38px';
-  }
+  if (e.pointerId === joyId) { joyId = null; joyVec = { x: 0, y: 0 }; knob.style.left = '38px'; knob.style.top = '38px'; }
 });
 function moveJoy(e) {
   const r = joy.getBoundingClientRect();
@@ -188,32 +209,23 @@ function moveJoy(e) {
 }
 
 function metersToLatLng(metersEast, metersNorth, lat) {
-  const dLat = metersNorth / 111320;
-  const dLng = metersEast / (111320 * Math.cos(lat * Math.PI / 180));
-  return { dLat, dLng };
+  return {
+    dLat: metersNorth / 111320,
+    dLng: metersEast / (111320 * Math.cos(lat * Math.PI / 180))
+  };
 }
 
 function drawPOIs() {
   for (const poi of POIS) {
     const pt = map.latLngToContainerPoint([poi.lat, poi.lng]);
     if (pt.x < -100 || pt.y < -60 || pt.x > canvas.width + 100 || pt.y > canvas.height + 60) continue;
-    ctx.beginPath();
-    ctx.arc(pt.x, pt.y, 8, 0, Math.PI * 2);
-    ctx.fillStyle = '#facc15';
-    ctx.fill();
-    ctx.strokeStyle = '#111';
-    ctx.lineWidth = 2;
-    ctx.stroke();
-
+    ctx.beginPath(); ctx.arc(pt.x, pt.y, 8, 0, Math.PI * 2);
+    ctx.fillStyle = '#facc15'; ctx.fill(); ctx.strokeStyle = '#111'; ctx.lineWidth = 2; ctx.stroke();
     ctx.font = '700 12px system-ui';
     const w = ctx.measureText(poi.name).width + 14;
     ctx.fillStyle = 'rgba(15,17,22,0.82)';
-    ctx.beginPath();
-    ctx.roundRect(pt.x - w / 2, pt.y - 30, w, 20, 6);
-    ctx.fill();
-    ctx.fillStyle = '#fff';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
+    ctx.beginPath(); ctx.roundRect(pt.x - w / 2, pt.y - 30, w, 20, 6); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillText(poi.name, pt.x, pt.y - 20);
   }
 }
@@ -221,27 +233,16 @@ function drawPOIs() {
 function drawChar(p, isActive, now) {
   const pt = map.latLngToContainerPoint([p.lat, p.lng]);
   if (pt.x < -80 || pt.y < -80 || pt.x > canvas.width + 80 || pt.y > canvas.height + 80) return;
-
-  ctx.save();
-  ctx.translate(pt.x, pt.y);
-
-  ctx.beginPath();
-  ctx.ellipse(0, 8, p.isCar ? 24 : 15, p.isCar ? 10 : 7, 0, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(0,0,0,0.35)';
-  ctx.fill();
+  ctx.save(); ctx.translate(pt.x, pt.y);
+  ctx.beginPath(); ctx.ellipse(0, 8, p.isCar ? 24 : 15, p.isCar ? 10 : 7, 0, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fill();
 
   if (p.vehicle) {
-    ctx.save();
-    ctx.rotate(p.ang || 0);
-    const w = p.isCar ? 48 : 30;
-    const h = p.isCar ? 26 : 16;
+    ctx.save(); ctx.rotate(p.ang || 0);
+    const w = p.isCar ? 48 : 30, h = p.isCar ? 26 : 16;
     ctx.fillStyle = p.carColor;
-    ctx.beginPath();
-    ctx.roundRect(-w / 2, -h / 2, w, h, 7);
-    ctx.fill();
-    ctx.strokeStyle = '#111';
-    ctx.lineWidth = 2;
-    ctx.stroke();
+    ctx.beginPath(); ctx.roundRect(-w / 2, -h / 2, w, h, 7); ctx.fill();
+    ctx.strokeStyle = '#111'; ctx.lineWidth = 2; ctx.stroke();
     ctx.fillStyle = 'rgba(15,23,42,0.75)';
     ctx.fillRect(p.isCar ? 2 : 3, -h / 2 + 4, p.isCar ? 11 : 6, h - 8);
     ctx.restore();
@@ -249,43 +250,24 @@ function drawChar(p, isActive, now) {
 
   if (!isActive || !riding || !p.isCar) {
     const r = p.body ? 15 : 12;
-    ctx.beginPath();
-    ctx.arc(0, 0, r, 0, Math.PI * 2);
-    ctx.fillStyle = p.top;
-    ctx.fill();
+    ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.fillStyle = p.top; ctx.fill();
     ctx.lineWidth = isActive ? 3 : 2;
-    ctx.strokeStyle = isActive ? '#facc15' : '#111';
-    ctx.stroke();
-
-    if (p.hat) {
-      ctx.beginPath();
-      ctx.arc(0, -2, r * 0.58, 0, Math.PI * 2);
-      ctx.fillStyle = p.hat;
-      ctx.fill();
-    }
-    if (p.jbl) {
-      ctx.fillStyle = '#09090b';
-      ctx.fillRect(r - 1, -6, 10, 13);
-      ctx.fillStyle = '#f97316';
-      ctx.fillRect(r + 1, -3, 6, 3);
-    }
+    ctx.strokeStyle = isActive ? '#facc15' : '#111'; ctx.stroke();
+    if (p.hat) { ctx.beginPath(); ctx.arc(0, -2, r * 0.58, 0, Math.PI * 2); ctx.fillStyle = p.hat; ctx.fill(); }
+    if (p.jbl) { ctx.fillStyle = '#09090b'; ctx.fillRect(r - 1, -6, 10, 13); ctx.fillStyle = '#f97316'; ctx.fillRect(r + 1, -3, 6, 3); }
   }
 
   ctx.font = '800 12px system-ui';
   const tw = ctx.measureText(p.id).width + 10;
   ctx.fillStyle = isActive ? 'rgba(250,204,21,0.92)' : 'rgba(15,17,22,0.82)';
-  ctx.beginPath();
-  ctx.roundRect(-tw / 2, -36, tw, 18, 6);
-  ctx.fill();
-  ctx.fillStyle = isActive ? '#111' : '#fff';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
+  ctx.beginPath(); ctx.roundRect(-tw / 2, -36, tw, 18, 6); ctx.fill();
+  ctx.fillStyle = isActive ? '#111' : '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.fillText(p.id, 0, -27);
 
   if (p.emote && now < p.emote.until) {
     const icon = p.emote.type === 'wave' ? '👋' : p.emote.type === 'nod' ? '🫡' : '💪';
-    ctx.font = '24px system-ui';
-    ctx.fillText(icon, 0, -52);
+    ctx.font = '24px system-ui'; ctx.fillText(icon, 0, -52);
   }
   ctx.restore();
 }
@@ -311,8 +293,12 @@ function loop(now) {
     const metersEast = Math.cos(p.ang) * currentSpeedMs * dt;
     const metersNorth = -Math.sin(p.ang) * currentSpeedMs * dt;
     const { dLat, dLng } = metersToLatLng(metersEast, metersNorth, p.lat);
-    p.lat += dLat;
-    p.lng += dLng;
+
+    // Controllo collisione separato su X e Y così scivoli lungo i muri
+    let moved = false;
+    if (!isBlocked(p.lat, p.lng + dLng)) { p.lng += dLng; moved = true; }
+    if (!isBlocked(p.lat + dLat, p.lng)) { p.lat += dLat; moved = true; }
+    if (!moved) currentSpeedMs *= 0.2;
 
     if (riding && currentSpeedMs > 7 && Math.random() < 0.35) {
       skidMarks.push({ lat: p.lat, lng: p.lng, life: 1 });
@@ -338,9 +324,7 @@ function loop(now) {
     if (s.life <= 0) { skidMarks.splice(i, 1); continue; }
     const pt = map.latLngToContainerPoint([s.lat, s.lng]);
     ctx.fillStyle = `rgba(20,20,20,${s.life * 0.45})`;
-    ctx.beginPath();
-    ctx.arc(pt.x, pt.y, 4, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.beginPath(); ctx.arc(pt.x, pt.y, 4, 0, Math.PI * 2); ctx.fill();
   }
 
   drawPOIs();
