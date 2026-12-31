@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
+<title>Morsasco Hangout</title>
+<style>
+  *{box-sizing:border-box;user-select:none;-webkit-user-select:none;touch-action:none}
+    html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#111;font-family:system-ui,-apple-system,sans-serif}
+      canvas{display:block;width:100vw;height:100vh}
+        #hud{position:fixed;inset:0;pointer-events:none}
+          .bar{position:fixed;top:10px;left:10px;display:flex;gap:8px;align-items:center;pointer-events:auto;flex-wrap:wrap;max-width:74vw}
+            .pill{background:rgba(15,17,22,.82);color:#fff;border:1px solid rgba(255,255,255,.16);border-radius:999px;padding:6px 11px;font-size:12px;font-weight:700;backdrop-filter:blur(6px)}
+              select.pill{cursor:pointer}
+                #joy{position:fixed;left:22px;bottom:22px;width:128px;height:128px;border-radius:50%;background:rgba(255,255,255,.08);border:2px solid rgba(255,255,255,.22);pointer-events:auto}
+                  #knob{position:absolute;left:38px;top:38px;width:52px;height:52px;border-radius:50%;background:rgba(255,255,255,.45)}
+                    #actions{position:fixed;right:20px;bottom:20px;display:grid;grid-template-columns:repeat(2,74px);gap:10px;pointer-events:auto}
+                      .btn{height:58px;border-radius:16px;border:1px solid rgba(255,255,255,.22);background:rgba(20,23,30,.85);color:#fff;font-weight:800;font-size:12px;cursor:pointer}
+                        .btn:active{transform:scale(.96);background:rgba(255,255,255,.22)}
+                          #hint{position:fixed;top:10px;right:12px;background:rgba(15,17,22,.75);color:#ddd;padding:6px 10px;border-radius:10px;font-size:11px;border:1px solid rgba(255,255,255,.12)}
+                          </style>
+                          </head>
+                          <body>
+                          <canvas id="c"></canvas>
+                          <div id="hud">
+                            <div class="bar">
+                                <div class="pill" id="loc">Castello di Morsasco</div>
+                                    <select class="pill" id="charSelect"></select>
+                                        <div class="pill" id="rideInfo">A piedi</div>
+                                          </div>
+                                            <div id="hint">WASD / Joystick · E Saluta · Q Cenno · F Flex · R Sali/Scendi</div>
+                                              <div id="joy"><div id="knob"></div></div>
+                                                <div id="actions">
+                                                    <button class="btn" id="btnWave">👋 Saluta</button>
+                                                        <button class="btn" id="btnRide">🛵 Mezzo</button>
+                                                            <button class="btn" id="btnNod">🫡 Cenno</button>
+                                                                <button class="btn" id="btnFlex">💪 Flex</button>
+                                                                  </div>
+                                                                  </div>
+                                                                  <script>
+                                                                  const canvas = document.getElementById('c');
+                                                                  const ctx = canvas.getContext('2d');
+                                                                  function resize(){canvas.width=innerWidth;canvas.height=innerHeight;}
+                                                                  addEventListener('resize',resize); resize();
+
+                                                                  const WORLD = { w: 2600, h: 1900 };
+                                                                  const POIS = [
+                                                                    { name:'Castello di Morsasco', x:1300, y:430, r:210, color:'#7c6f64' },
+                                                                      { name:'Via Giacomo Matteotti', x:1300, y:960, r:170, color:'#5c6370' },
+                                                                        { name:'Morsy Bar', x:940, y:900, r:120, color:'#8b5a2b' },
+                                                                          { name:'Pieve dei Santi Nazario e Celso', x:1720, y:880, r:140, color:'#8d8275' },
+                                                                            { name:'Belvedere / Campetto', x:1260, y:1520, r:170, color:'#4b7b52' }
+                                                                            ];
+
+                                                                            const ROADS = [
+                                                                              {x:1200,y:430,w:200,h:1180},
+                                                                                {x:620,y:880,w:1360,h:160},
+                                                                                  {x:780,y:540,w:140,h:960},
+                                                                                    {x:1680,y:540,w:140,h:960},
+                                                                                      {x:860,y:1460,w:920,h:140}
+                                                                                      ];
+
+                                                                                      const CREW = [
+                                                                                        { id:'Laro', hat:'#9aa0a6', top:'#1b1d21', fur:'#b8bec4', body:1.25, vehicle:null, x:1240, y:490 },
+                                                                                          { id:'Sam', hat:'#f3f4f6', top:'#5c3a21', glasses:'clear', vehicle:null, x:1330, y:475 },
+                                                                                            { id:'Matte', hair:'long_band', top:'#1e2024', shoes:'#111', vehicle:null, x:1380, y:520 },
+                                                                                              { id:'Dario', hair:'#3b2f2f', top:'#4b6584', vehicle:'SH', carColor:'#e5e7eb', x:1180, y:540 },
+                                                                                                { id:'Edo', mask:'#111', top:'#18181b', crocs:'#d4d4d8', vehicle:null, x:1450, y:485 },
+                                                                                                  { id:'Gianu', gloves:'#111', top:'#141518', jacket2:'#2f3542', vehicle:'Liberty 50', carColor:'#cbd5e1', x:1040, y:920 },
+                                                                                                    { id:'Etto', curls:'#2b1d14', top:'#f8fafc', vehicle:'Seat Ibiza', carColor:'#94a3b8', x:1690, y:940 },
+                                                                                                      { id:'Enri', baldTop:true, glasses:'#111', top:'#22252a', vehicle:'VW Polo', carColor:'#38bdf8', x:1560, y:1020 },
+                                                                                                        { id:'Die', fringe:true, glasses:'#111', top:'#1f2329', vehicle:'Panda Arancione', carColor:'#f97316', x:1120, y:1480 },
+                                                                                                          { id:'Gio', hoodUp:true, top:'#111827', shine:true, vehicle:'Alfa Mito', carColor:'#dc2626', x:1420, y:1480 },
+                                                                                                            { id:'Pimpo', gloves:'#111', top:'#374151', jbl:true, vehicle:null, x:1295, y:565 }
+                                                                                                            ];
+
+                                                                                                            let activeIdx = 0;
+                                                                                                            let riding = false;
+                                                                                                            const keys = {};
+                                                                                                            addEventListener('keydown', e => {
+                                                                                                              keys[e.key.toLowerCase()] = true;
+                                                                                                                if(e.key.toLowerCase()==='e') triggerEmote('wave');
+                                                                                                                  if(e.key.toLowerCase()==='q') triggerEmote('nod');
+                                                                                                                    if(e.key.toLowerCase()==='f') triggerEmote('flex');
+                                                                                                                      if(e.key.toLowerCase()==='r') toggleRide();
+                                                                                                                      });
+                                                                                                                      addEventListener('keyup', e => keys[e.key.toLowerCase()] = false);
+
+                                                                                                                      const select = document.getElementById('charSelect');
+                                                                                                                      CREW.forEach((p,i)=>{
+                                                                                                                        const opt = document.createElement('option');
+                                                                                                                          opt.value = i; opt.textContent = p.id + (p.vehicle ? ` (${p.vehicle})` : '');
+                                                                                                                            select.appendChild(opt);
+                                                                                                                            });
+                                                                                                                            select.addEventListener('change', ()=>{ activeIdx = +select.value; riding = false; updateRideHud(); });
+
+                                                                                                                            function updateRideHud(){
+                                                                                                                              const p = CREW[activeIdx];
+                                                                                                                                document.getElementById('rideInfo').textContent = riding && p.vehicle ? `A bordo: ${p.vehicle}` : (p.vehicle ? `Vicino a: ${p.vehicle} (R)` : 'A piedi');
+                                                                                                                                }
+                                                                                                                                function toggleRide(){
+                                                                                                                                  const p = CREW[activeIdx];
+                                                                                                                                    if(!p.vehicle) return;
+                                                                                                                                      riding = !riding;
+                                                                                                                                        updateRideHud();
+                                                                                                                                        }
+                                                                                                                                        function triggerEmote(type){
+                                                                                                                                          const p = CREW[activeIdx];
+                                                                                                                                            p.emote = { type, until: performance.now() + 1400 };
+                                                                                                                                            }
+
+                                                                                                                                            document.getElementById('btnWave').onclick = ()=>triggerEmote('wave');
+                                                                                                                                            document.getElementById('btnNod').onclick = ()=>triggerEmote('nod');
+                                                                                                                                            document.getElementById('btnFlex').onclick = ()=>triggerEmote('flex');
+                                                                                                                                            document.getElementById('btnRide').onclick = toggleRide;
+
+                                                                                                                                            // Touch joystick
+                                                                                                                                            const joy = document.getElementById('joy'), knob = document.getElementById('knob');
+                                                                                                                                            let joyVec = {x:0,y:0}, joyId = null;
+                                                                                                                                            joy.addEventListener('pointerdown', e=>{ joyId = e.pointerId; moveJoy(e); });
+                                                                                                                                            addEventListener('pointermove', e=>{ if(e.pointerId===joyId) moveJoy(e); });
+                                                                                                                                            addEventListener('pointerup', e=>{ if(e.pointerId===joyId){ joyId=null; joyVec={x:0,y:0}; knob.style.left='38px'; knob.style.top='38px'; }});
+                                                                                                                                            function moveJoy(e){
+                                                                                                                                              const r = joy.getBoundingClientRect();
+                                                                                                                                                const cx = r.left + r.width/2, cy = r.top + r.height/2;
+                                                                                                                                                  let dx = e.clientX - cx, dy = e.clientY - cy;
+                                                                                                                                                    const max = 38, d = Math.hypot(dx,dy) || 1;
+                                                                                                                                                      if(d > max){ dx = dx/d*max; dy = dy/d*max; }
+                                                                                                                                                        knob.style.left = (38+dx)+'px'; knob.style.top = (38+dy)+'px';
+                                                                                                                                                          joyVec.x = dx/max; joyVec.y = dy/max;
+                                                                                                                                                          }
+
+                                                                                                                                                          function drawWorld(){
+                                                                                                                                                            ctx.fillStyle = '#36533b';
+                                                                                                                                                              ctx.fillRect(0,0,WORLD.w,WORLD.h);
+
+                                                                                                                                                                // Strade
+                                                                                                                                                                  ctx.fillStyle = '#2b2f36';
+                                                                                                                                                                    for(const r of ROADS) ctx.fillRect(r.x,r.y,r.w,r.h);
+
+                                                                                                                                                                      // POI
+                                                                                                                                                                        for(const poi of POIS){
+                                                                                                                                                                            ctx.beginPath();
+                                                                                                                                                                                ctx.arc(poi.x,poi.y,poi.r,0,Math.PI*2);
+                                                                                                                                                                                    ctx.fillStyle = poi.color + '44';
+                                                                                                                                                                                        ctx.fill();
+                                                                                                                                                                                            ctx.lineWidth = 3;
+                                                                                                                                                                                                ctx.strokeStyle = poi.color;
+                                                                                                                                                                                                    ctx.stroke();
+                                                                                                                                                                                                        ctx.fillStyle = '#fff';
+                                                                                                                                                                                                            ctx.font = '700 18px system-ui';
+                                                                                                                                                                                                                ctx.textAlign = 'center';
+                                                                                                                                                                                                                    ctx.fillText(poi.name, poi.x, poi.y - poi.r + 28);
+                                                                                                                                                                                                                      }
+                                                                                                                                                                                                                      }
+
+                                                                                                                                                                                                                      function drawChar(p, isActive, now){
+                                                                                                                                                                                                                        if(p.vehicle){
+                                                                                                                                                                                                                            const isCar = ['Seat Ibiza','VW Polo','Panda Arancione','Alfa Mito'].includes(p.vehicle);
+                                                                                                                                                                                                                                ctx.fillStyle = p.carColor;
+                                                                                                                                                                                                                                    ctx.beginPath();
+                                                                                                                                                                                                                                        ctx.roundRect(p.x - (isCar?26:16), p.y - (isCar?14:9), isCar?52:32, isCar?28:18, 7);
+                                                                                                                                                                                                                                            ctx.fill();
+                                                                                                                                                                                                                                                ctx.strokeStyle = '#111'; ctx.lineWidth = 2; ctx.stroke();
+                                                                                                                                                                                                                                                  }
+
+                                                                                                                                                                                                                                                    const r = p.body ? 17 : 14;
+                                                                                                                                                                                                                                                      ctx.beginPath();
+                                                                                                                                                                                                                                                        ctx.arc(p.x, p.y, r, 0, Math.PI*2);
+                                                                                                                                                                                                                                                          ctx.fillStyle = p.top;
+                                                                                                                                                                                                                                                            ctx.fill();
+                                                                                                                                                                                                                                                              if(p.shine){ ctx.strokeStyle='#93c5fd'; ctx.lineWidth=2; ctx.stroke(); }
+                                                                                                                                                                                                                                                                if(isActive){ ctx.strokeStyle='#facc15'; ctx.lineWidth=3; ctx.stroke(); }
+
+                                                                                                                                                                                                                                                                  if(p.hat){
+                                                                                                                                                                                                                                                                      ctx.beginPath(); ctx.arc(p.x,p.y-2,r*0.55,0,Math.PI*2);
+                                                                                                                                                                                                                                                                          ctx.fillStyle=p.hat; ctx.fill();
+                                                                                                                                                                                                                                                                            }
+                                                                                                                                                                                                                                                                              if(p.jbl){
+                                                                                                                                                                                                                                                                                  ctx.fillStyle='#09090b'; ctx.fillRect(p.x+r-2,p.y-6,10,12);
+                                                                                                                                                                                                                                                                                    }
+
+                                                                                                                                                                                                                                                                                      ctx.fillStyle='#fff'; ctx.font='700 13px system-ui'; ctx.textAlign='center';
+                                                                                                                                                                                                                                                                                        ctx.fillText(p.id, p.x, p.y - r - 10);
+
+                                                                                                                                                                                                                                                                                          if(p.emote && now < p.emote.until){
+                                                                                                                                                                                                                                                                                              const icon = p.emote.type==='wave'?'👋':p.emote.type==='nod'?'🫡':'💪';
+                                                                                                                                                                                                                                                                                                  ctx.font='24px system-ui';
+                                                                                                                                                                                                                                                                                                      ctx.fillText(icon, p.x, p.y - r - 30);
+                                                                                                                                                                                                                                                                                                        }
+                                                                                                                                                                                                                                                                                                        }
+
+                                                                                                                                                                                                                                                                                                        let last = performance.now();
+                                                                                                                                                                                                                                                                                                        function loop(now){
+                                                                                                                                                                                                                                                                                                          const dt = Math.min(0.05,(now-last)/1000); last = now;
+                                                                                                                                                                                                                                                                                                            const p = CREW[activeIdx];
+                                                                                                                                                                                                                                                                                                              let ix = joyVec.x + (keys['d']||keys['arrowright']?1:0) - (keys['a']||keys['arrowleft']?1:0);
+                                                                                                                                                                                                                                                                                                                let iy = joyVec.y + (keys['s']||keys['arrowdown']?1:0) - (keys['w']||keys['arrowup']?1:0);
+                                                                                                                                                                                                                                                                                                                  const mag = Math.hypot(ix,iy);
+                                                                                                                                                                                                                                                                                                                    if(mag>1){ ix/=mag; iy/=mag; }
+
+                                                                                                                                                                                                                                                                                                                      const speed = riding ? 320 : 165;
+                                                                                                                                                                                                                                                                                                                        p.x = Math.max(40, Math.min(WORLD.w-40, p.x + ix*speed*dt));
+                                                                                                                                                                                                                                                                                                                          p.y = Math.max(40, Math.min(WORLD.h-40, p.y + iy*speed*dt));
+
+                                                                                                                                                                                                                                                                                                                            let nearest = POIS[0], best = Infinity;
+                                                                                                                                                                                                                                                                                                                              for(const poi of POIS){
+                                                                                                                                                                                                                                                                                                                                  const d = Math.hypot(p.x-poi.x, p.y-poi.y);
+                                                                                                                                                                                                                                                                                                                                      if(d<best){ best=d; nearest=poi; }
+                                                                                                                                                                                                                                                                                                                                        }
+                                                                                                                                                                                                                                                                                                                                          document.getElementById('loc').textContent = nearest.name;
+
+                                                                                                                                                                                                                                                                                                                                            ctx.clearRect(0,0,canvas.width,canvas.height);
+                                                                                                                                                                                                                                                                                                                                              ctx.save();
+                                                                                                                                                                                                                                                                                                                                                ctx.translate(canvas.width/2 - p.x, canvas.height/2 - p.y);
+                                                                                                                                                                                                                                                                                                                                                  drawWorld();
+                                                                                                                                                                                                                                                                                                                                                    CREW.forEach((c,i)=>drawChar(c, i===activeIdx, now));
+                                                                                                                                                                                                                                                                                                                                                      ctx.restore();
+                                                                                                                                                                                                                                                                                                                                                        requestAnimationFrame(loop);
+                                                                                                                                                                                                                                                                                                                                                        }
+                                                                                                                                                                                                                                                                                                                                                        requestAnimationFrame(loop);
+                                                                                                                                                                                                                                                                                                                                                        updateRideHud();
+                                                                                                                                                                                                                                                                                                                                                        </script>
+                                                                                                                                                                                                                                                                                                                                                        </body>
+                                                                                                                                                                                                                                                                                                                                                        </html>
+                                                                                                                                                                                                                                                                                                                                                        
